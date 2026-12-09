@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { IdeaCanvas, IdeaNode, IdeaEdge, IdeaNodeType } from '@/lib/ideas-types';
 import {
@@ -9,14 +9,18 @@ import {
   createStarterCanvas,
   autoLayoutNodes,
   CANVAS_COLUMNS,
+  readCanvasFile,
 } from '@/lib/ideas-storage';
 import { IdeaTopbar } from '@/components/ideas/idea-topbar';
 import { IdeaPalette } from '@/components/ideas/idea-palette';
 import { IdeaCanvasBoard } from '@/components/ideas/idea-canvas-board';
 import { IdeaInspector } from '@/components/ideas/idea-inspector';
 import '@/components/ideas/ideas-canvas.css';
+import { appConfirm, appAlert } from '@/lib/app-dialog';
+import { useIdeasCopy } from '@/lib/ideas-i18n';
 
 export default function IdeaCanvasPage() {
+  const t = useIdeasCopy();
   const params = useParams();
   const canvasId = (params?.id as string) || '';
 
@@ -43,13 +47,69 @@ export default function IdeaCanvasPage() {
     }
   }, [canvasId]);
 
-  // Persist helper
-  const handleSaveCanvas = useCallback((updatedCanvas: IdeaCanvas) => {
-    setCanvas(updatedCanvas);
+  // Undo/redo: snapshots of the whole canvas. Rapid changes (a drag fires on every mousemove)
+  // coalesce into one step: a new step starts only after 400ms of quiet.
+  // ponytail: in-memory, max 100 steps, cleared on reload; persist to sessionStorage if needed.
+  const history = useRef<{ past: IdeaCanvas[]; future: IdeaCanvas[]; last: number }>({ past: [], future: [], last: 0 });
+  const canvasRef = useRef<IdeaCanvas | null>(null);
+  useEffect(() => { canvasRef.current = canvas; }, [canvas]);
+  const [canStep, setCanStep] = useState({ undo: false, redo: false });
+  const bumpHistory = () => setCanStep({ undo: history.current.past.length > 0, redo: history.current.future.length > 0 });
+
+  const persist = useCallback((c: IdeaCanvas) => {
+    canvasRef.current = c;
+    setCanvas(c);
     setIsSaved(false);
-    saveCanvas(updatedCanvas);
+    saveCanvas(c);
     setTimeout(() => setIsSaved(true), 300);
   }, []);
+
+  // Persist helper
+  const handleSaveCanvas = useCallback((updatedCanvas: IdeaCanvas) => {
+    const h = history.current, prev = canvasRef.current, now = Date.now();
+    if (prev && now - h.last > 400) {
+      h.past = [...h.past.slice(-99), prev];
+      h.future = [];
+      bumpHistory();
+    }
+    h.last = now;
+    persist(updatedCanvas);
+  }, [persist]);
+
+  const undo = useCallback(() => {
+    const h = history.current, cur = canvasRef.current;
+    const prev = h.past.at(-1);
+    if (!prev || !cur) return;
+    h.past = h.past.slice(0, -1);
+    h.future = [cur, ...h.future];
+    h.last = 0;
+    persist(prev);
+    bumpHistory();
+  }, [persist]);
+
+  const redo = useCallback(() => {
+    const h = history.current, cur = canvasRef.current;
+    const next = h.future[0];
+    if (!next || !cur) return;
+    h.future = h.future.slice(1);
+    h.past = [...h.past, cur];
+    h.last = 0;
+    persist(next);
+    bumpHistory();
+  }, [persist]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t?.isContentEditable) return; // keep native text undo
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
 
   // Update canvas metadata
   const handleUpdateCanvasMeta = (updates: Partial<IdeaCanvas>) => {
@@ -72,7 +132,9 @@ export default function IdeaCanvasPage() {
   // Algorithmic Auto-Layout trigger
   const handleAutoLayout = useCallback(() => {
     if (!canvas) return;
-    const organizedNodes = autoLayoutNodes(canvas.nodes);
+    const heights: Record<string, number> = {};
+    document.querySelectorAll<HTMLElement>('[data-node-id]').forEach((el) => { heights[el.dataset.nodeId!] = el.offsetHeight; });
+    const organizedNodes = autoLayoutNodes(canvas.nodes, canvas.edges, heights);
     handleSaveCanvas({ ...canvas, nodes: organizedNodes });
   }, [canvas, handleSaveCanvas]);
 
@@ -80,16 +142,10 @@ export default function IdeaCanvasPage() {
   const handleAddNode = (type: IdeaNodeType, customPos?: { x: number; y: number }) => {
     if (!canvas) return;
 
-    const defaults: Record<IdeaNodeType, { title: string; color: string }> = {
-      hero: { title: 'Ide utama baru', color: '#8B8D98' },
-      failure: { title: 'Bagaimana ide ini gagal?', color: '#E5484D' },
-      mitigation: { title: 'Cara mencegahnya', color: '#30A46C' },
-      pillar: { title: 'Yang harus benar', color: '#8E4EC6' },
-      gate: { title: 'Tes yang harus lolos', color: '#E9A23B' },
-    };
-    const { title, color } = defaults[type];
+    const colors: Record<IdeaNodeType, string> = { hero: '#8B8D98', failure: '#E5484D', mitigation: '#30A46C', pillar: '#8E4EC6', gate: '#E9A23B' };
+    const title = t.newNodeTitle[type], color = colors[type];
     const categoryLabel = undefined;
-    const statusLabel = type === 'gate' ? 'Belum diuji' : undefined;
+    const statusLabel = type === 'gate' ? t.gateStatus.pending : undefined;
 
     const col = CANVAS_COLUMNS[type] || CANVAS_COLUMNS.hero;
     const sameTypeNodes = canvas.nodes.filter((n) => n.type === type);
@@ -148,7 +204,7 @@ export default function IdeaCanvasPage() {
     const clone: IdeaNode = {
       ...node,
       id: `node-${Date.now()}`,
-      title: `${node.title} (Salinan)`,
+      title: `${node.title} ${t.copySuffix}`,
       x: node.x + 20,
       y: node.y + 20,
     };
@@ -210,28 +266,24 @@ export default function IdeaCanvasPage() {
 
   // Import JSON
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = ''; // allow re-importing the same file
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const parsed = JSON.parse(event.target?.result as string);
-        if (parsed.nodes && parsed.edges) {
-          parsed.id = canvasId;
-          parsed.updatedAt = new Date().toISOString();
-          handleSaveCanvas(parsed);
-        }
-      } catch {
-        alert('Format file JSON tidak valid.');
-      }
-    };
-    reader.readAsText(file);
+    readCanvasFile(file)
+      .then(async (imported) => {
+        if (!(await appConfirm(t.replaceConfirm(imported.title, imported.nodes.length), { confirmLabel: t.replace }))) return;
+        setSelectedNodeId(null);
+        setSelectedEdgeId(null);
+        handleSaveCanvas({ ...imported, id: canvasId, createdAt: canvas?.createdAt || imported.createdAt });
+      })
+      .catch((err) => appAlert(t.importFailed(err instanceof Error ? err.message : String(err))));
   };
 
   if (!canvas) {
     return (
       <div className="ic-loading">
-        Memuat kanvas...
+        {t.loading}
       </div>
     );
   }
@@ -247,6 +299,10 @@ export default function IdeaCanvasPage() {
         onUpdateCanvas={handleUpdateCanvasMeta}
         onExport={handleExport}
         onImport={handleImport}
+        onUndo={undo}
+        onRedo={redo}
+        canUndo={canStep.undo}
+        canRedo={canStep.redo}
         isSaved={isSaved}
         showPalette={showPalette}
         onTogglePalette={() => setShowPalette((prev) => !prev)}
@@ -291,6 +347,15 @@ export default function IdeaCanvasPage() {
           onAddNode={handleAddNode}
           onDeleteNode={handleDeleteNode}
           onDeleteEdge={handleDeleteEdge}
+          onDeleteNodes={(ids) => {
+            const s = new Set(ids);
+            handleSaveCanvas({
+              ...canvas,
+              nodes: canvas.nodes.filter((n) => !s.has(n.id)),
+              edges: canvas.edges.filter((e) => !s.has(e.fromNodeId) && !s.has(e.toNodeId)),
+            });
+            setSelectedNodeId(null);
+          }}
         />
 
         {showInspector && (

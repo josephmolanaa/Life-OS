@@ -14,6 +14,7 @@ import {
   X,
   FileSpreadsheet,
   Sparkles,
+  Upload,
 } from 'lucide-react';
 import { IdeaCanvas } from '@/lib/ideas-types';
 import {
@@ -22,9 +23,13 @@ import {
   createBlankCanvas,
   saveCanvas,
   deleteCanvas,
+  readCanvasFile,
 } from '@/lib/ideas-storage';
+import { appConfirm, appAlert } from '@/lib/app-dialog';
+import { useIdeasCopy } from '@/lib/ideas-i18n';
 
 export function IdeaGallery() {
+  const t = useIdeasCopy();
   const router = useRouter();
   const [canvases, setCanvases] = useState<IdeaCanvas[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -50,12 +55,12 @@ export function IdeaGallery() {
 
   const handleConfirmCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    const title = newTitle.trim() || 'Ide Baru Tanpa Judul';
+    const title = newTitle.trim() || t.untitledIdea;
     const subtitle =
       newSubtitle.trim() ||
       (templateType === 'starter'
-        ? 'Rancangan inversi risiko dan pilar validasi produk.'
-        : 'Deskripsikan hipotesis dan proposisi nilai inti ide.');
+        ? t.starterSubtitle
+        : t.blankSubtitle);
 
     const newCanvas =
       templateType === 'starter'
@@ -68,13 +73,29 @@ export function IdeaGallery() {
     router.push(`/ideas/${newCanvas.id}`);
   };
 
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    readCanvasFile(file)
+      .then((imported) => {
+        const canvas = { ...imported, id: 'idea-' + Date.now() }; // always new; never overwrite an existing idea
+        saveCanvas(canvas);
+        setCanvases(loadAllCanvases());
+        router.push(`/ideas/${canvas.id}`);
+      })
+      .catch((err) => appAlert(t.importFailed(err instanceof Error ? err.message : String(err))));
+  };
+
   const handleDelete = (e: React.MouseEvent, id: string, title: string) => {
     e.preventDefault();
     e.stopPropagation();
-    if (confirm(`Hapus canvas ide "${title}"? Tindakan ini tidak dapat dibatalkan.`)) {
+    void appConfirm(t.deleteConfirm(title)).then(ok => {
+      if (!ok) return;
       deleteCanvas(id);
       setCanvases(loadAllCanvases());
-    }
+    });
   };
 
   const getReadinessScore = (canvas: IdeaCanvas): number => {
@@ -104,19 +125,29 @@ export function IdeaGallery() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
           <div>
             <p className="muted" style={{ letterSpacing: '.32em', fontSize: '11px', textTransform: 'uppercase', margin: '0 0 6px' }}>
-              IDEATION & INVERSION
+              {t.eyebrow}
             </p>
             <h1 className="big" style={{ margin: '0 0 6px', fontSize: '24px', display: 'flex', alignItems: 'center', gap: '10px' }}>
               <span>Ideas & Inversion Lab</span>
               <span className="pill" style={{ fontSize: '11px', fontWeight: 600, padding: '3px 10px' }}>
-                {canvases.length} Ide
+                {t.ideaCount(canvases.length)}
               </span>
             </h1>
             <p className="muted" style={{ margin: 0, fontSize: '13px' }}>
-              Pilih ide untuk membuka kanvas atau buat ide baru untuk memetakan risiko & validasi.
+              {t.galleryIntro}
             </p>
           </div>
 
+          <div style={{ display: 'flex', gap: '10px', flexShrink: 0 }}>
+          <label
+            className="btn ghost"
+            title={t.importIdeaTitle}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 18px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
+          >
+            <Upload size={16} />
+            <span>{t.importJson}</span>
+            <input type="file" accept=".json,application/json" onChange={handleImport} style={{ display: 'none' }} />
+          </label>
           <button
             type="button"
             onClick={handleOpenModal}
@@ -133,8 +164,9 @@ export function IdeaGallery() {
             }}
           >
             <Plus size={16} />
-            <span>Buat Ide Baru</span>
+            <span>{t.newIdea}</span>
           </button>
+          </div>
         </div>
       </header>
 
@@ -157,7 +189,7 @@ export function IdeaGallery() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari ide yang sudah dibuat..."
+              placeholder={t.searchPlaceholder}
               className="input"
               style={{
                 paddingLeft: '40px',
@@ -170,7 +202,7 @@ export function IdeaGallery() {
           </div>
 
           <div className="muted" style={{ fontSize: '12px', letterSpacing: '.05em' }}>
-            Menampilkan {filteredCanvases.length} dari {canvases.length} ide
+            {t.showing(filteredCanvases.length, canvases.length)}
           </div>
         </div>
       )}
@@ -203,12 +235,12 @@ export function IdeaGallery() {
             <Lightbulb size={28} />
           </div>
           <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: 'var(--text)' }}>
-            {canvases.length === 0 ? 'Belum Ada Ide yang Dibuat' : 'Ide Tidak Ditemukan'}
+            {canvases.length === 0 ? t.emptyTitle : t.notFound}
           </h2>
           <p className="muted" style={{ margin: 0, fontSize: '13px', maxWidth: '420px', lineHeight: '1.6' }}>
             {canvases.length === 0
-              ? 'Mulai dengan membuat ide baru untuk membuka workspace kanvas inversi Charlie Munger.'
-              : `Tidak ada ide yang cocok dengan pencarian "${searchQuery}".`}
+              ? t.emptyBody
+              : t.noMatch(searchQuery)}
           </p>
           <div style={{ marginTop: '8px' }}>
             {canvases.length === 0 ? (
@@ -227,7 +259,7 @@ export function IdeaGallery() {
                 }}
               >
                 <Plus size={16} />
-                <span>Buat Ide Pertama</span>
+                <span>{t.firstIdea}</span>
               </button>
             ) : (
               <button
@@ -236,7 +268,7 @@ export function IdeaGallery() {
                 className="btn ghost"
                 style={{ padding: '8px 18px', fontSize: '13px', cursor: 'pointer' }}
               >
-                Reset Pencarian
+                {t.resetSearch}
               </button>
             )}
           </div>
@@ -253,7 +285,7 @@ export function IdeaGallery() {
               <Link
                 key={canvas.id}
                 href={`/ideas/${canvas.id}`}
-                className="card"
+                className="card ideaGalleryCard"
                 style={{
                   padding: '24px',
                   display: 'flex',
@@ -311,7 +343,7 @@ export function IdeaGallery() {
                         >
                           <Calendar size={13} />
                           <span>
-                            {new Date(canvas.updatedAt).toLocaleDateString('id-ID', {
+                            {new Date(canvas.updatedAt).toLocaleDateString(t.dateLocale, {
                               day: 'numeric',
                               month: 'short',
                               year: 'numeric',
@@ -336,7 +368,7 @@ export function IdeaGallery() {
                         flexShrink: 0,
                         transition: 'color 0.15s, background 0.15s',
                       }}
-                      title="Hapus kanvas ide"
+                      title={t.deleteCanvas}
                       onMouseEnter={(e) => {
                         e.currentTarget.style.color = 'var(--red)';
                         e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)';
@@ -364,7 +396,7 @@ export function IdeaGallery() {
                       overflow: 'hidden',
                     }}
                   >
-                    {canvas.subtitle || 'Belum ada deskripsi hipotesis tertulis.'}
+                    {canvas.subtitle || t.noSubtitle}
                   </p>
 
                   {/* Readiness Meter */}
@@ -372,7 +404,7 @@ export function IdeaGallery() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
                       <span style={{ color: 'var(--text2)', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 500 }}>
                         <ShieldCheck size={14} className="positive" />
-                        Kesiapan Ide
+                        {t.ideaReadiness}
                       </span>
                       <span style={{ fontWeight: 700, fontFamily: 'JetBrains Mono, monospace', color: 'var(--text)' }}>
                         {readiness}%
@@ -430,7 +462,7 @@ export function IdeaGallery() {
                         fontFamily: 'JetBrains Mono, monospace',
                       }}
                     >
-                      {failures} Gagal
+                      {t.failuresBadge(failures)}
                     </span>
                     <span
                       style={{
@@ -444,7 +476,7 @@ export function IdeaGallery() {
                         fontFamily: 'JetBrains Mono, monospace',
                       }}
                     >
-                      {mitigations} Mitigasi
+                      {t.mitigationsBadge(mitigations)}
                     </span>
                     <span
                       style={{
@@ -458,11 +490,12 @@ export function IdeaGallery() {
                         fontFamily: 'JetBrains Mono, monospace',
                       }}
                     >
-                      {gates} Gate
+                      {t.gatesBadge(gates)}
                     </span>
                   </div>
 
                   <div
+                    className="ideaOpenCta"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -473,7 +506,7 @@ export function IdeaGallery() {
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    <span>Buka</span>
+                    <span>{t.open}</span>
                     <ArrowRight size={14} />
                   </div>
                 </div>
@@ -541,10 +574,10 @@ export function IdeaGallery() {
                 </div>
                 <div>
                   <h2 style={{ margin: 0, fontSize: '17px', fontWeight: 600, color: 'var(--text)' }}>
-                    Buat Ide Baru
+                    {t.newIdea}
                   </h2>
                   <p className="muted" style={{ margin: '2px 0 0', fontSize: '12px' }}>
-                    Siapkan kanvas inversi untuk mengeksplorasi ide Anda
+                    {t.modalSub}
                   </p>
                 </div>
               </div>
@@ -561,7 +594,7 @@ export function IdeaGallery() {
                   placeItems: 'center',
                   cursor: 'pointer',
                 }}
-                title="Tutup"
+                title={t.close}
               >
                 <X size={16} />
               </button>
@@ -571,7 +604,7 @@ export function IdeaGallery() {
             <form onSubmit={handleConfirmCreate} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text)' }}>
-                  Judul Ide <span style={{ color: 'var(--red)' }}>*</span>
+                  {t.titleLabel} <span style={{ color: 'var(--red)' }}>*</span>
                 </label>
                 <input
                   type="text"
@@ -579,7 +612,7 @@ export function IdeaGallery() {
                   autoFocus
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Contoh: Midnight Diner Tycoon, B2B Micro-Automation..."
+                  placeholder={t.titlePlaceholder}
                   className="input"
                   style={{ padding: '10px 14px', fontSize: '13px', width: '100%' }}
                 />
@@ -587,13 +620,13 @@ export function IdeaGallery() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text)' }}>
-                  Hipotesis / Deskripsi Singkat
+                  {t.hypothesisLabel}
                 </label>
                 <textarea
                   rows={2}
                   value={newSubtitle}
                   onChange={(e) => setNewSubtitle(e.target.value)}
-                  placeholder="Apa masalah yang diselesaikan dan proposisi nilai utamanya?"
+                  placeholder={t.hypothesisPlaceholder}
                   className="input"
                   style={{ padding: '10px 14px', fontSize: '13px', resize: 'none', width: '100%' }}
                 />
@@ -602,7 +635,7 @@ export function IdeaGallery() {
               {/* Template Choice */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text)' }}>
-                  Format Awal
+                  {t.startFormat}
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                   <button
@@ -622,11 +655,11 @@ export function IdeaGallery() {
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}>Template Lengkap</span>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}>{t.fullTemplate}</span>
                       <Sparkles size={14} style={{ color: 'var(--accent)' }} />
                     </div>
                     <p className="muted" style={{ margin: 0, fontSize: '11px', lineHeight: '1.5' }}>
-                      5 kolom terstruktur (Ide, Kill Factors, Mitigasi, Pilar, Gate).
+                      {t.fullTemplateHint}
                     </p>
                   </button>
 
@@ -647,11 +680,11 @@ export function IdeaGallery() {
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}>Kanvas Kosong</span>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}>{t.blankCanvas}</span>
                       <FileSpreadsheet size={14} style={{ color: 'var(--text2)' }} />
                     </div>
                     <p className="muted" style={{ margin: 0, fontSize: '11px', lineHeight: '1.5' }}>
-                      Mulai dari kanvas kosong dengan satu node Ide Utama.
+                      {t.blankCanvasHint}
                     </p>
                   </button>
                 </div>
@@ -673,7 +706,7 @@ export function IdeaGallery() {
                   className="btn ghost"
                   style={{ padding: '9px 18px', fontSize: '13px', cursor: 'pointer' }}
                 >
-                  Batal
+                  {t.cancel}
                 </button>
                 <button
                   type="submit"
@@ -688,7 +721,7 @@ export function IdeaGallery() {
                     cursor: 'pointer',
                   }}
                 >
-                  <span>Buka Kanvas</span>
+                  <span>{t.openCanvas}</span>
                   <ArrowRight size={14} />
                 </button>
               </div>

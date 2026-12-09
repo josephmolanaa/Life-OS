@@ -28,7 +28,19 @@
 /* Side rails */
 .ic-rail { width: 248px; flex: none; display: flex; flex-direction: column; background: var(--surface); overflow-y: auto; z-index: 20; }
 .ic-rail.left { border-right: 1px solid var(--border2); }
-.ic-rail.right { width: 288px; border-left: 1px solid var(--border2); }
+.ic-rail.right { width: 360px; border-left: 1px solid var(--border2); position: relative; }
+.ic-railResize { position: absolute; top: 0; bottom: 0; left: -3px; width: 7px; cursor: col-resize; z-index: 21; touch-action: none; }
+.ic-railResize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background .15s; }
+.ic-railResize:hover::after, .ic-railResize:active::after, .ic-railResize:focus-visible::after { width: 2px; background: var(--accent); }
+.ic-railResize:focus-visible { outline: none; }
+/* Inspector reads like a document: larger type, roomier lines. */
+.ic-rail.right .ic-field { font-size: 13px; gap: 8px; }
+.ic-rail.right .ic-input { font-size: 14px; line-height: 1.6; padding: 9px 12px; }
+.ic-rail.right textarea.ic-input { min-height: 140px; }
+.ic-rail.right .ic-hint { font-size: 13px; line-height: 1.65; }
+.ic-rail.right .ic-sectionTitle { font-size: 13px; }
+.ic-rail.right .ic-gateRow { font-size: 13px; }
+.ic-rail.right .ic-railHead h2 { font-size: 14px; }
 .ic-railHead { height: 48px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border2); }
 .ic-railHead h2 { margin: 0; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ic-railHead h2 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -103,6 +115,16 @@ textarea.ic-input { resize: vertical; min-height: 72px; line-height: 1.5; }
 .ic-node:hover { border-color: color-mix(in srgb, var(--text) 22%, transparent); }
 .ic-node.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 10px 28px rgba(0, 0, 0, .22); z-index: 5; }
 .ic-node.source { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); z-index: 5; }
+
+/* Marquee / rubber-band selection box */
+.ic-marquee {
+  position: absolute;
+  pointer-events: none;
+  border: 1px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 4px;
+  z-index: 25;
+}
 .ic-nodeType { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--node); min-width: 0; }
 .ic-nodeType span { color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ic-nodeType em { margin-left: auto; font-style: normal; color: var(--text); font-weight: 600; }
