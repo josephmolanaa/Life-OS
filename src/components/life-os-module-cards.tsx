@@ -76,9 +76,9 @@ export function ModuleCards({
         <NextLink className="btn" href="/finance" style={{ marginTop: 'auto' }}>{id ? 'Buka keuangan' : 'Open finance'}</NextLink>
       </article>
 
-      <article className="card dashboardModuleCard" style={{ padding: '24px' }}>
+      <article className="card dashboardModuleCard" style={{ padding: '24px', display: 'flex', flexDirection: 'column' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 600 }}>Activity Watch</h2>
+          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 600 }}>ActivityWatch</h2>
           <Activity size={18} className="muted" />
         </div>
         <div style={{ marginBottom: '12px' }}>
@@ -87,7 +87,7 @@ export function ModuleCards({
             {awStatus}
           </div>
         </div>
-        <div style={{ display: 'grid', gap: '12px' }}>
+        <div style={{ display: 'grid', gap: '12px', marginBottom: '18px' }}>
           {awCategories.slice(0, 5).map((cat) => {
             const pct = Math.round((cat.minutes / maxMinutes) * 100);
             const color = categoryColors[cat.category] || 'var(--accent)';
@@ -106,7 +106,7 @@ export function ModuleCards({
             );
           })}
         </div>
-        <NextLink href="/activitywatch" className="btn" style={{ marginTop: 16 }}>{id ? 'Buka ActivityWatch' : 'Open ActivityWatch'}</NextLink>
+        <NextLink href="/activitywatch" className="btn" style={{ marginTop: 'auto' }}>{id ? 'Buka ActivityWatch' : 'Open ActivityWatch'}</NextLink>
       </article>
     </div>
   );

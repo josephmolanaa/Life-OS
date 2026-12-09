@@ -1,12 +1,14 @@
 ﻿"use client";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { Shell } from "@/components/finance/layout";
-import { Calendar, Search, Trash2, Edit3, Plus, Smile, Flame, Book, Sparkles } from "lucide-react";
+import { Calendar, Search, Trash2, Edit3, Plus, Smile, Flame, Book, Sparkles, ChevronLeft, ChevronRight } from "lucide-react";
 import { getLang, copy, type Lang, type Translation } from "@/lib/i18n";
 import { ContentSkeleton } from "@/components/app-loading";
 import { createClient } from "@/lib/supabase/client";
 
 import { readDiaryDraft, writeDiaryDraft } from "@/lib/diary-draft";
+import { appConfirm } from "@/lib/app-dialog";
+import { getActiveHuntDate, syncHuntPillar } from "@/lib/hunt-storage";
 
 type Entry = { date: string; text: string; mood: string; updated: string };
 type DiaryUser = { id: string; email?: string | null };
@@ -52,6 +54,8 @@ export default function DiaryPage() {
   const activeUser = useRef<string | null>(null);
   const sessionUser = useRef<string | null | undefined>(undefined);
   const pending = useRef(false);
+  const track = useRef<HTMLDivElement>(null);
+  const slide = (dir: number) => track.current?.scrollBy({ left: dir * track.current.clientWidth, behavior: 'smooth' });
   const id = lang === 'id';
 
   useEffect(() => {
@@ -67,11 +71,12 @@ export default function DiaryPage() {
       setUser(data.user);
       const saved = Object.fromEntries(data.entries.map(entry => [entry.date, entry]));
       setEntries(saved);
-      const today = localDate();
-      setDate(today);
-      setText(saved[today]?.text || '');
-      setMood(saved[today]?.mood || 'Okay');
-      setExpectedUpdated(saved[today]?.updated ?? null);
+      const paramDate = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('date') : null;
+      const initialDate = paramDate && /^\d{4}-\d{2}-\d{2}$/.test(paramDate) ? paramDate : getActiveHuntDate();
+      setDate(initialDate);
+      setText(saved[initialDate]?.text || '');
+      setMood(saved[initialDate]?.mood || 'Okay');
+      setExpectedUpdated(saved[initialDate]?.updated ?? null);
       try {
         const draft = readDiaryDraft(data.user.id);
         if (draft) { setDate(draft.date); setText(draft.text); setMood(draft.mood); setExpectedUpdated(draft.expectedUpdated); setNotice('Draft restored / Draf dipulihkan.'); }
@@ -159,8 +164,9 @@ export default function DiaryPage() {
       setExpectedUpdated(entry.updated);
       setIsEditing(false);
       setNotice(id ? 'Catatan tersimpan di akunmu.' : 'Entry saved to your account.');
+      void syncHuntPillar(entry.date, { diary: 1 }, 'max');
 
-      if (entry.date === localDate()) {
+      if (entry.date === localDate() || entry.date === getActiveHuntDate()) {
         try {
           const res = await fetch(`/api/todos?timeZone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`, { cache: 'no-store' });
           if (!res.ok) throw new Error('Quest sync failed');
@@ -193,16 +199,16 @@ export default function DiaryPage() {
     setIsEditing(true);
   };
 
-  const startEdit = (d: string) => {
+  const startEdit = async (d: string) => {
     if (pending.current) return;
     const dirty = isEditing && (text !== (entries[date]?.text || '') || mood !== (entries[date]?.mood || 'Okay'));
-    if (dirty && !confirm(id ? 'Buang perubahan yang belum disimpan?' : 'Discard unsaved changes?')) return;
+    if (dirty && !(await appConfirm(id ? 'Buang perubahan yang belum disimpan?' : 'Discard unsaved changes?', { confirmLabel: id ? 'Buang' : 'Discard' }))) return;
     loadDraft(d);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const remove = async (d: string) => {
-    if (!user || pending.current || !confirm(t.confirmDelete)) return;
+    if (!user || pending.current || !(await appConfirm(t.confirmDelete))) return;
     pending.current = true;
     setBusy(true);
     setError('');
@@ -212,6 +218,7 @@ export default function DiaryPage() {
       if (activeUser.current !== user.id) return;
       setEntries(current => { const next = { ...current }; delete next[d]; return next; });
       if (d === date) { setText(''); setMood('Okay'); setExpectedUpdated(null); setIsEditing(true); }
+      if (d === getActiveHuntDate()) void syncHuntPillar(d, { diary: 0 }, 'exact');
       setNotice(id ? 'Catatan dihapus dari akunmu.' : 'Entry deleted from your account.');
     } catch (error) {
       if (activeUser.current === user.id) setError(error instanceof Error ? error.message : 'Could not delete diary.');
@@ -219,9 +226,9 @@ export default function DiaryPage() {
   };
 
   const importLegacy = async () => {
-    if (!user || pending.current || !confirm(id
+    if (!user || pending.current || !(await appConfirm(id
       ? `Impor catatan lokal milikmu ke akun ${user.email || user.id}? Catatan dengan tanggal yang sudah ada tidak akan ditimpa.`
-      : `Import your local entries into ${user.email || user.id}? Existing dates will not be overwritten.`)) return;
+      : `Import your local entries into ${user.email || user.id}? Existing dates will not be overwritten.`, { danger: false }))) return;
     pending.current = true;
     setBusy(true);
     setError('');
@@ -310,7 +317,7 @@ export default function DiaryPage() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
                 <Calendar size={18} className="muted" />
-                <input className="input" type="date" aria-label={id ? 'Tanggal catatan' : 'Entry date'} value={date} disabled={busy} onChange={e => startEdit(e.target.value)} style={{ border: "none", background: "transparent", fontSize: "16px", fontWeight: "bold", padding: 0, minWidth: 0 }} />
+                <input className="input" type="date" aria-label={id ? 'Tanggal catatan' : 'Entry date'} value={date} disabled={busy} onChange={e => void startEdit(e.target.value)} style={{ border: "none", background: "transparent", fontSize: "16px", fontWeight: "bold", padding: 0, minWidth: 0 }} />
               </div>
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                 <button className="btn ghost" disabled={busy} onClick={() => { setText(entries[date]?.text || ''); setMood(entries[date]?.mood || 'Okay'); setIsEditing(false); setError(''); }}>{t.cancel}</button>
@@ -327,7 +334,7 @@ export default function DiaryPage() {
             <textarea className="input" aria-label={t.whatHappened} value={text} disabled={busy} maxLength={100000} onChange={e => setText(e.target.value)} placeholder={t.whatHappened} rows={10} style={{ width: "100%", background: "transparent", border: "none", fontSize: "16px", lineHeight: "1.6", resize: "none", padding: 0 }} />
           </div>
         ) : (
-          <button className="card" disabled={busy} onClick={() => startEdit(localDate())} style={{ padding: "20px", display: "flex", alignItems: "center", justifyContent: "center", gap: "12px", cursor: "pointer", border: "1px dashed var(--border)", background: "transparent" }}>
+          <button className="card" disabled={busy} onClick={() => void startEdit(localDate())} style={{ padding: "20px", display: "flex", alignItems: "center", justifyContent: "center", gap: "12px", cursor: "pointer", border: "1px dashed var(--border)", background: "transparent" }}>
             <Plus size={20} /><span style={{ fontWeight: 600 }}>{t.newEntry}</span>
           </button>
         )}
@@ -337,13 +344,18 @@ export default function DiaryPage() {
           <input className="input" aria-label={t.searchDiary} placeholder={t.searchDiary} value={q} onChange={e => setQ(e.target.value)} style={{ width: "100%", paddingLeft: "36px" }} />
         </div>
 
-        <div style={{ display: "grid", gap: "16px" }}>
+        {list.length > 1 && <div className="diaryCarouselNav">
+          <span className="muted">{list.length} {t.entries}</span>
+          <button className="btn ghost" aria-label={id ? 'Catatan lebih baru' : 'Newer entry'} onClick={() => slide(-1)}><ChevronLeft size={16} /></button>
+          <button className="btn ghost" aria-label={id ? 'Catatan lebih lama' : 'Older entry'} onClick={() => slide(1)}><ChevronRight size={16} /></button>
+        </div>}
+        <div className="diaryCarousel" ref={track} tabIndex={0} aria-label={id ? 'Daftar catatan' : 'Diary entries'} onKeyDown={event => { if (event.key === 'ArrowLeft') slide(-1); if (event.key === 'ArrowRight') slide(1); }}>
           {list.length === 0 && <div style={{ textAlign: "center", padding: "40px", opacity: 0.5 }}>{q ? t.noSearch : t.noDiary}</div>}
           {list.map(e => {
             const m = moods.find(m => m.label === e.mood) || moods[2];
             const wordCount = e.text.trim().split(/\s+/).filter(Boolean).length;
             return (
-              <div key={e.date} className="card" style={{ padding: "20px" }}>
+              <div key={e.date} className="card diarySlide">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "12px", gap: "12px", flexWrap: "wrap" }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
@@ -353,11 +365,11 @@ export default function DiaryPage() {
                     <small className="muted" style={{ fontSize: "11px" }}>{wordCount} {t.wordCount} · {t.lastEdited} {new Date(e.updated).toLocaleTimeString(lang === 'id' ? 'id-ID' : 'en-US', { hour: "2-digit", minute: "2-digit" })}</small>
                   </div>
                   <div style={{ display: "flex", gap: "4px" }}>
-                    <button className="btn ghost" disabled={busy} aria-label={`Edit ${formatDate(e.date)}`} style={{ padding: "6px" }} onClick={() => startEdit(e.date)}><Edit3 size={14} /></button>
+                    <button className="btn ghost" disabled={busy} aria-label={`Edit ${formatDate(e.date)}`} style={{ padding: "6px" }} onClick={() => void startEdit(e.date)}><Edit3 size={14} /></button>
                     <button className="btn ghost" disabled={busy} aria-label={`${id ? 'Hapus' : 'Delete'} ${formatDate(e.date)}`} style={{ padding: "6px", color: "var(--red)" }} onClick={() => void remove(e.date)}><Trash2 size={14} /></button>
                   </div>
                 </div>
-                <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: "15px", lineHeight: "1.6", color: "var(--text)" }}>{e.text}</p>
+                <p className="diarySlideText">{e.text}</p>
               </div>
             );
           })}

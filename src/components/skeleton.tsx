@@ -21,6 +21,14 @@ export function DailyQuestSkeleton() {
   </section>;
 }
 
+// Mirrors HuntCard: title + tier, total, then four rows (icon, label/detail, points).
+export function HuntCardSkeleton() {
+  return <section className="card dailyQuestCard huntCard skeletonReveal" aria-hidden="true">
+    <div className="huntHead"><div className="loadingStack"><Line width={150} height={24} /><Line width={110} height={16} /></div><Line width={52} height={30} /></div>
+    <div className="huntRows">{[0, 1, 2, 3].map(index => <div className="dailyQuestItem" key={index}><Line width={30} height={30} style={{ borderRadius: 8 }} /><div className="dailyQuestContent huntText"><Line width={`${[38, 30, 42, 34][index]}%`} height={18} /><Line width={`${[55, 45, 50, 40][index]}%`} height={14} /></div><Line width={34} height={20} /></div>)}</div>
+  </section>;
+}
+
 export function TodoRowsSkeleton({ count = 3 }: { count?: number }) {
   return <div className="list skeletonReveal" style={{ display: 'grid', gap: 8, marginBottom: 20 }} aria-hidden="true">
     {Array.from({ length: count }, (_, index) => <div key={index} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 12, borderRadius: 8, background: 'var(--surface2)' }}>
@@ -40,7 +48,7 @@ export function TodoListSkeleton() {
 export function PillarCardSkeleton() {
   return <div className="card dashboard-card" aria-hidden="true">
     <div className="card-header"><Line width="45%" height={14} /><IconBox /></div>
-    <div className="card-body"><Line width="70%" height={28} style={{ marginTop: 20 }} /></div>
+    <div className="card-body"><Line width="70%" height={28} style={{ marginTop: 20 }} /><Line width="45%" height={28} style={{ marginTop: 6 }} /></div>
     <div className="card-footer"><Line width={44} height={14} style={{ margin: '15px 0' }} /></div>
   </div>;
 }
@@ -55,8 +63,8 @@ export function ModuleCardsSkeleton() {
     </article>
     <article className="card dashboardModuleCard" style={{ padding: 24 }}>
       {header}
-      <Line width={50} height={12} style={{ marginBottom: 6 }} /><Line width="60%" height={18} style={{ marginBottom: 12 }} />
-      <div style={{ display: 'grid', gap: 12 }}>{[0, 1, 2, 3, 4].map(index => <div key={index} style={{ display: 'grid', gap: 6 }}><div style={{ display: 'flex', justifyContent: 'space-between' }}><Line width={`${[40, 32, 46, 28, 36][index]}%`} height={16} /><Line width={48} height={14} /></div><Line height={6} style={{ borderRadius: 3 }} /></div>)}</div>
+      <Line width={50} height={12} style={{ marginBottom: 6 }} /><Line width="60%" height={18} style={{ marginBottom: 12 }} />{/* ponytail: real list has 0-5 categories; 3 rows is the middle. */}
+      <div style={{ display: 'grid', gap: 12 }}>{[0, 1, 2].map(index => <div key={index} style={{ display: 'grid', gap: 6 }}><div style={{ display: 'flex', justifyContent: 'space-between' }}><Line width={`${[40, 32, 46][index]}%`} height={16} /><Line width={48} height={14} /></div><Line height={6} style={{ borderRadius: 3 }} /></div>)}</div>
       <Line height={38} style={{ borderRadius: 9, marginTop: 16 }} />
     </article>
   </div>;

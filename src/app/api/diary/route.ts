@@ -85,6 +85,25 @@ export async function PUT(request: Request) {
 
   if (error) return databaseError(error, 'save');
   if (!data) return conflict();
+
+  // Best-effort floor sync so saving a Diary entry guarantees at least +1 in
+  // the Consistency Graph even if the user never returns to Dashboard that day.
+  try {
+    const { data: existing } = await supabase
+      .from('contributions')
+      .select('count')
+      .eq('user_id', user.id)
+      .eq('date', date)
+      .maybeSingle();
+    if (!existing || (Number(existing.count) || 0) < 1) {
+      await supabase
+        .from('contributions')
+        .upsert({ user_id: user.id, date, count: 1 }, { onConflict: 'user_id,date' });
+    }
+  } catch {
+    // Non-blocking: diary save already succeeded.
+  }
+
   return NextResponse.json(entry(data as DiaryRow));
 }
 
