@@ -103,6 +103,7 @@ export default function AccountPage() {
       setEmail(nextEmail);
       setPassword('');
       setMessage(updates.email ? t.savedEmail : t.saved);
+      window.dispatchEvent(new Event('lifeos-profile-updated'));
     }
     } catch { setError(lang === 'id' ? 'Gagal menyimpan. Perubahan masih tersedia; coba lagi.' : 'Could not save. Your changes are preserved; try again.'); }
     finally { setSaving(false); }
@@ -203,7 +204,7 @@ export default function AccountPage() {
                 
                 <div className="settings-field">
                   <label htmlFor="password">{t.password}</label>
-                  <input disabled={saving} id="password" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} autoComplete="new-password" placeholder="••••••••" />
+                  <input disabled={saving} id="password" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} autoComplete="new-password" placeholder={lang === 'id' ? 'Masukkan password baru (opsional)' : 'Enter new password (optional)'} />
                   <div className="help-text">{t.passwordHint}</div>
                 </div>
               </section>

@@ -5,6 +5,7 @@ import { Edit2, Trash2 } from 'lucide-react';
 import { Shell } from '@/components/finance/layout';
 import { getLang } from '@/lib/i18n';
 import { defaultStudySchedule } from '@/lib/study';
+import { appConfirm } from '@/lib/app-dialog';
 
 type StudyItem = {
   id?: string;
@@ -19,6 +20,22 @@ type StudyItem = {
 };
 
 const DAYS = ['SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU', 'MINGGU', '-'];
+const DAY_EN: Record<string, string> = {
+  SENIN: 'MON',
+  SELASA: 'TUE',
+  RABU: 'WED',
+  KAMIS: 'THU',
+  JUMAT: 'FRI',
+  SABTU: 'SAT',
+  MINGGU: 'SUN',
+  '-': '-',
+};
+const formatDay = (day: string, isId: boolean) => (isId ? day : (DAY_EN[day.toUpperCase()] ?? day));
+const formatTime = (time: string | null | undefined, isId: boolean) => {
+  if (!time) return '-';
+  if (!isId && time.trim().toLowerCase() === 'bimbingan') return 'Advising';
+  return time;
+};
 const FIELDS = ['code', 'course', 'day', 'sessions', 'time', 'room', 'lecturer', 'semester'] as const;
 const empty: StudyItem = { code: '', course: '', day: 'SENIN', sessions: '', time: '', room: '', lecturer: '', semester: 'Semester 7' };
 const dayOrder = (d: string) => { const i = DAYS.indexOf(d.toUpperCase()); return i < 0 ? 99 : i; };
@@ -68,7 +85,7 @@ export default function JadwalPage() {
   }
 
   async function remove(item: StudyItem) {
-    if (!item.id || !confirm(id ? `Hapus ${item.course}?` : `Delete ${item.course}?`)) return;
+    if (!item.id || !(await appConfirm(id ? `Hapus ${item.course}?` : `Delete ${item.course}?`))) return;
     await run(() => send('DELETE', undefined, item.id));
   }
 
@@ -109,7 +126,7 @@ export default function JadwalPage() {
               <label key={f} style={{ display: 'grid', gap: 4, fontSize: 13, color: 'var(--text2)' }}>
                 {label[f]}
                 {f === 'day'
-                  ? <select value={form.day} onChange={e => setForm({ ...form, day: e.target.value })}>{DAYS.map(d => <option key={d}>{d}</option>)}</select>
+                  ? <select value={form.day} onChange={e => setForm({ ...form, day: e.target.value })}>{DAYS.map(d => <option key={d} value={d}>{formatDay(d, id)}</option>)}</select>
                   : <input value={form[f] ?? ''} required={f === 'code' || f === 'course'} maxLength={f === 'code' ? 20 : 120} onChange={e => setForm({ ...form, [f]: e.target.value })} />}
               </label>
             ))}
@@ -129,7 +146,7 @@ export default function JadwalPage() {
                 <article className="card" key={item.id ?? item.code}>
                   <small>{item.code}</small><h3>{item.course}</h3>
                   <dl>
-                    <dt>{id ? 'Hari / waktu' : 'Day / time'}</dt><dd>{item.day} · {show(item.time)}</dd>
+                    <dt>{id ? 'Hari / waktu' : 'Day / time'}</dt><dd>{formatDay(item.day, id)} · {item.time ? formatTime(item.time, id) : unset}</dd>
                     <dt>{label.room}</dt><dd>{show(item.room)}</dd>
                     <dt>{label.lecturer}</dt><dd>{show(item.lecturer)}</dd>
                   </dl>
@@ -150,9 +167,9 @@ export default function JadwalPage() {
                     <tr key={item.id ?? item.code} className="studyRow" style={{ borderBottom: '1px solid var(--border2)' }}>
                       <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', fontSize: 12, color: 'var(--text2)' }}>{item.code}</td>
                       <td style={{ ...td, fontWeight: 600 }}>{item.course}</td>
-                      <td style={td}><span className="pill">{item.day}</span></td>
+                      <td style={td}><span className="pill">{formatDay(item.day, id)}</span></td>
                       <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace' }}>{item.sessions || '-'}</td>
-                      <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', color: 'var(--text2)' }}>{item.time || '-'}</td>
+                      <td style={{ ...td, fontFamily: 'JetBrains Mono, monospace', color: 'var(--text2)' }}>{formatTime(item.time, id)}</td>
                       <td style={td}>{item.room || '-'}</td>
                       <td style={td}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>

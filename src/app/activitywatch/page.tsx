@@ -331,7 +331,7 @@ export default function ActivityPage() {
   };
 
   return (
-    <Shell title="ActivityWatch Module" quickFab={false}>
+    <Shell title="ActivityWatch" quickFab={false}>
       <div className="activityDashboard" style={{ display: 'grid', gap: '24px', minWidth: 0 }}>
         {notice && !selectedApp && <p role="alert" className="muted" style={{ margin: 0 }}>{notice}</p>}
         <style dangerouslySetInnerHTML={{ __html: `

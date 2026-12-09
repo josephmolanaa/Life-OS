@@ -5,6 +5,7 @@ import { Shell } from '@/components/finance/layout';
 import { getLang, copy, type Translation } from '@/lib/i18n';
 import { Users, Clock } from 'lucide-react';
 import { ContentSkeleton } from '@/components/app-loading';
+import { fetchActivityDataClient } from '@/lib/activitywatch-client';
 
 type SocialActivity = { app: string; window?: string; minutes: number };
 
@@ -31,10 +32,7 @@ export default function SocialPage() {
       try {
         const today = new Date();
         const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-        const response = await fetch(`/api/activitywatch-data?date=${date}&range=1d`, { signal: controller.signal, cache: 'no-store' });
-        if (!response.ok) throw new Error('Failed to fetch activity');
-        
-        const data = await response.json();
+        const data = await fetchActivityDataClient(date, '1d', controller.signal);
         if (controller.signal.aborted) return;
         if (/no cached data/i.test(data.status || '')) throw new Error('Activity unavailable');
         setStatus(data.status || '');

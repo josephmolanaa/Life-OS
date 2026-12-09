@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Lang } from '@/lib/i18n';
+import { appConfirm } from '@/lib/app-dialog';
 
 export type DailyQuest = { id: string; label: string; done: boolean };
 
@@ -54,7 +55,7 @@ export function useDailyQuests(lang: Lang) {
     onToggle: (id: string, done: boolean) => save('PUT', id, { done }),
     onUpdate: (id: string, label: string) => save('PUT', id, { label }),
     onDelete: async (id: string) => {
-      if (!window.confirm(lang === 'id' ? 'Hapus kebiasaan ini?' : 'Delete this habit?')) return false;
+      if (!(await appConfirm(lang === 'id' ? 'Hapus kebiasaan ini?' : 'Delete this habit?'))) return false;
       return save('DELETE', id);
     },
   };

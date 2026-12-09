@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from 'react';
+import { getLang, type Lang } from '@/lib/i18n';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { Shell } from '@/components/finance/layout';
@@ -11,6 +12,8 @@ const emptyForm = { match_type: 'app' as 'app' | 'title', match_value: '', displ
 
 export default function ActivityRulesPage() {
   const [rules, setRules] = useState<ActivityRule[]>([]);
+  const [lang, setLang] = useState<Lang>('en');
+  useEffect(() => { getLang().then(setLang); }, []);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -71,7 +74,7 @@ export default function ActivityRulesPage() {
   };
 
   return (
-    <Shell title="Activity Rules" quickFab={false}>
+    <Shell title={lang === 'id' ? 'Aturan Aktivitas' : 'Activity Rules'} quickFab={false}>
       <div style={{ display: 'grid', gap: '20px' }}>
         {error && <p role="alert">{error}</p>}
         <header className="card" style={{ padding: '20px' }}>

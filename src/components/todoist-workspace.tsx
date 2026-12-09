@@ -33,7 +33,7 @@ export default function TodoistWorkspace({ view }: { view: TaskView }) {
   const [month, setMonth] = useState(() => localDate().slice(0, 7) + '-01');
   const [completed, setCompleted] = useState(false);
   const [grouping, setGrouping] = useState('none');
-  const [timelineTab, setTimelineTab] = useState<TimelineTab>('monthly');
+  const [timelineTab, setTimelineTab] = useState<TimelineTab>('daily');
   const [timelineAnchor, setTimelineAnchor] = useState(() => localDate());
   const canvasRef = useRef<HTMLDivElement>(null);
   const [sort, setSort] = useState('default');

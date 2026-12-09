@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Shell } from '@/components/finance/layout';
 import { ContentSkeleton } from '@/components/app-loading';
 import { getLang, copy, type Translation } from '@/lib/i18n';
+import { ActivityPermissionError, fetchActivityDataClient } from '@/lib/activitywatch-client';
 import { Target, TrendingUp, HeartPulse, ListChecks, Users, Briefcase, RefreshCw } from 'lucide-react';
 
 const SOCIAL_APPS = ['discord', 'whatsapp', 'telegram', 'twitter', 'instagram', 'facebook'];
@@ -34,18 +35,28 @@ export default function DisciplinePage() {
     let incomplete = false;
     let careerScore = 0;
 
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+    const [physiqueRes, todosRes, awRes, careerRes] = await Promise.allSettled([
+      fetch('/api/physique', { cache: 'no-store' }),
+      fetch(`/api/todos?timeZone=${encodeURIComponent(timeZone)}`, { cache: 'no-store' }),
+      fetchActivityDataClient(date, '1d'),
+      fetch('/api/career/hours', { cache: 'no-store' }),
+    ]);
+
     // 1. Ambil data Physique dari Supabase API
     try {
-      const res = await fetch('/api/physique', { cache: 'no-store' });
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-      if (res.ok) {
-        const data = await res.json();
-        const checklists: Array<{ type: string; is_completed: boolean }> = data.checklists || [];
-        const meals = checklists.filter((c) => c.type === 'meal');
-        if (meals.length > 0) {
-          const completedMeals = meals.filter((m) => m.is_completed).length;
-          physiqueScore = (completedMeals / meals.length) * 100;
-        }
+      if (physiqueRes.status !== 'fulfilled' || !physiqueRes.value.ok) {
+        throw new Error(`Request failed: ${physiqueRes.status === 'fulfilled' ? physiqueRes.value.status : 'network'}`);
+      }
+      const data = await physiqueRes.value.json();
+      const checklists: Array<{ type: string; is_completed: boolean }> = data.checklists || [];
+      const meals = checklists.filter((c) => c.type === 'meal');
+      if (meals.length > 0) {
+        const completedMeals = meals.filter((m) => m.is_completed).length;
+        physiqueScore = (completedMeals / meals.length) * 100;
       }
     } catch (e) {
       incomplete = true;
@@ -54,55 +65,52 @@ export default function DisciplinePage() {
 
     // 2. Ambil data Habits (Daily Tasks) dari Supabase API
     try {
-      const res = await fetch(`/api/todos?timeZone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`, { cache: 'no-store' });
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-      if (res.ok) {
-        const todos: Array<{ done: boolean }> = await res.json();
-        if (todos.length > 0) {
-          habitsScore = (todos.filter(t => t.done).length / todos.length) * 100;
-        }
+      if (todosRes.status !== 'fulfilled' || !todosRes.value.ok) {
+        throw new Error(`Request failed: ${todosRes.status === 'fulfilled' ? todosRes.value.status : 'network'}`);
+      }
+      const todos: Array<{ done: boolean }> = await todosRes.value.json();
+      if (todos.length > 0) {
+        habitsScore = (todos.filter(t => t.done).length / todos.length) * 100;
       }
     } catch (e) {
       incomplete = true;
       console.error('Failed to load habits for discipline:', e);
     }
 
-    // 3. Ambil data Social dari ActivityWatch API
+    // 3. Ambil data Social dari ActivityWatch API / Desktop Bridge
     try {
-      const now = new Date();
-      const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const res = await fetch(`/api/activitywatch-data?date=${date}&range=1d`);
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-      if (res.ok) {
-        const data = await res.json();
-        const items: Array<{ app: string; minutes: number }> = data.items || [];
-        if (!items.length) incomplete = true;
-        else socialScore = 100;
-        const socialItems = items.filter((act) =>
-          SOCIAL_APPS.some(app => act.app.toLowerCase().includes(app))
-        );
-        const totalSocialMinutes = socialItems.reduce((acc, act) => acc + (act.minutes || 0), 0);
-        
-        if (totalSocialMinutes > TARGET_SOCIAL_MINUTES) {
-          const excess = totalSocialMinutes - TARGET_SOCIAL_MINUTES;
-          socialScore = Math.max(0, 100 - (excess * 2)); // Kurangi 2% per menit kelebihan
-        }
+      if (awRes.status !== 'fulfilled') {
+        throw awRes.reason instanceof Error ? awRes.reason : new Error('ActivityWatch request failed');
+      }
+      const data = awRes.value;
+      const items: Array<{ app: string; minutes: number }> = (data.items || []) as Array<{ app: string; minutes: number }>;
+      if (!items.length) incomplete = true;
+      else socialScore = 100;
+      const socialItems = items.filter((act) =>
+        SOCIAL_APPS.some(app => act.app.toLowerCase().includes(app))
+      );
+      const totalSocialMinutes = socialItems.reduce((acc, act) => acc + (act.minutes || 0), 0);
+
+      if (totalSocialMinutes > TARGET_SOCIAL_MINUTES) {
+        const excess = totalSocialMinutes - TARGET_SOCIAL_MINUTES;
+        socialScore = Math.max(0, 100 - (excess * 2)); // Kurangi 2% per menit kelebihan
       }
     } catch (e) {
       incomplete = true;
-      console.error('Failed to load social for discipline:', e);
+      if (!(e instanceof ActivityPermissionError)) {
+        console.error('Failed to load social for discipline:', e);
+      }
     }
 
     // 4. Ambil data Career dari Supabase API
     try {
-      const res = await fetch('/api/career/hours', { cache: 'no-store' });
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-      if (res.ok) {
-        const data = await res.json();
-        const summary: Array<{ todayHours?: number }> = data.summary || [];
-        const todayHours = summary.reduce((sum, s) => sum + (s.todayHours || 0), 0);
-        careerScore = Math.min(100, (todayHours / TARGET_CAREER_HOURS) * 100);
+      if (careerRes.status !== 'fulfilled' || !careerRes.value.ok) {
+        throw new Error(`Request failed: ${careerRes.status === 'fulfilled' ? careerRes.value.status : 'network'}`);
       }
+      const data = await careerRes.value.json();
+      const summary: Array<{ todayHours?: number }> = data.summary || [];
+      const todayHours = summary.reduce((sum, s) => sum + (s.todayHours || 0), 0);
+      careerScore = Math.min(100, (todayHours / TARGET_CAREER_HOURS) * 100);
     } catch (e) {
       incomplete = true;
       console.error('Failed to load career for discipline:', e);
