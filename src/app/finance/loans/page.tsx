@@ -16,7 +16,7 @@ export default async function Loans({ searchParams }: { searchParams: Promise<{ 
   const receivable = data.loans.filter(l => l.direction === 'give' && l.status === 'open').reduce((sum, loan) => sum + Number(loan.amount), 0);
   const payable = data.loans.filter(l => l.direction === 'get' && l.status === 'open').reduce((sum, loan) => sum + Number(loan.amount), 0);
 
-  return <Shell title={id ? 'Utang / Piutang' : 'Loan / Give / Get'}>
+  return <Shell title={id ? 'Utang / Piutang' : 'Loan / Give / Get'} quickFab={false}>
     <div className="editPageNav"><Link className="btn ghost" href="/finance">{String.fromCodePoint(8592)} {id ? 'Kembali ke Finance' : 'Back to Finance'}</Link></div>
     {params.error && <div className="notice error">{params.error}</div>}
     <div className="grid grid2">

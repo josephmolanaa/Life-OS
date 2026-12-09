@@ -15,7 +15,7 @@ export default async function EditWalletPage({ params }: { params: Promise<{ id:
   const w = await getWallet(id);
   if (!w) notFound();
 
-  return <Shell title={lang === 'id' ? 'Edit wallet' : 'Edit wallet'} quickFab={false}>
+  return <Shell title={lang === 'id' ? 'Ubah wallet' : 'Edit wallet'} quickFab={false}>
     <div className="editPageNav">
       <Link className="btn ghost" href="/finance/wallets">{String.fromCodePoint(8592)} {lang === 'id' ? 'Kembali' : 'Back'}</Link>
       <form action={deleteWallet}><input type="hidden" name="id" value={w.id}/><ConfirmSubmit message={lang === 'id' ? 'Hapus wallet ini?' : 'Delete this wallet?'}>{t.delete}</ConfirmSubmit></form>

@@ -40,12 +40,20 @@ export default async function FinanceHome({ searchParams }: { searchParams?: Pro
   const categories = [...byCategory.values()].sort((a, b) => b.value - a.value);
   const categoryChart = categories.slice(0, 5);
   if (categories.length > 5) categoryChart.push({ name: id ? 'Lainnya' : 'Other', value: categories.slice(5).reduce((sum, row) => sum + row.value, 0), color: '#8a8992' });
-  const movement = new Map<string, number>();
-  for (const tx of transactions) movement.set(tx.transaction_date, (movement.get(tx.transaction_date) ?? 0) + (tx.type === 'income' ? 1 : -1) * Number(tx.amount));
+  const movement = new Map<string, { income: number; expense: number }>();
+  for (const tx of transactions) {
+    const entry = movement.get(tx.transaction_date) ?? { income: 0, expense: 0 };
+    if (tx.type === 'income') entry.income += Number(tx.amount);
+    else entry.expense += Number(tx.amount);
+    movement.set(tx.transaction_date, entry);
+  }
   const trend = Array.from({ length: Number(month.end.slice(8)) }, (_, index) => String(index + 1).padStart(2, '0'))
-    .reduce<{ name: string; value: number }[]>((rows, day) => {
-      const previous = rows.at(-1)?.value ?? 0;
-      return [...rows, { name: day, value: previous + (movement.get(`${month.month}-${day}`) ?? 0) }];
+    .reduce<{ name: string; value: number; income: number; expense: number; dailyIncome: number; dailyExpense: number }[]>((rows, day) => {
+      const prev = rows.at(-1) ?? { value: 0, income: 0, expense: 0 };
+      const delta = movement.get(`${month.month}-${day}`) ?? { income: 0, expense: 0 };
+      const nextIncome = prev.income + delta.income;
+      const nextExpense = prev.expense + delta.expense;
+      return [...rows, { name: day, value: nextIncome - nextExpense, income: nextIncome, expense: nextExpense, dailyIncome: delta.income, dailyExpense: delta.expense }];
     }, []);
   const amount = (value: number, code = currency) => <PrivacyAmount value={formatMoney(value, code)} currency={code} />;
   const monthUrl = (value: string) => `/finance?month=${value}&currency=${encodeURIComponent(currency)}`;

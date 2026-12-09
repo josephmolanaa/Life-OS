@@ -67,7 +67,7 @@ export default async function ReportMonthDetail({ params, searchParams }: { para
     <div className="reportLine"><span>Balance</span><b className={t.cashflow >= 0 ? 'positive' : 'negative'}>{t.cashflow >= 0 ? '+ ' : '- '}<PrivacyAmount value={number.format(Math.abs(t.cashflow))}/></b></div>
   </>;
 
-  return <Shell title="Report Details" quickFab={false}>
+  return <Shell title={lang === 'id' ? 'Detail Laporan' : 'Report Details'} quickFab={false}>
     <div className="reportDetailTop editPageNav"><Link className="btn ghost" href="/finance/reports">{String.fromCodePoint(8592)} {lang === 'id' ? 'Kembali ke laporan' : 'Back to reports'}</Link><b>{lang === 'id' ? 'Detail laporan' : 'Report details'}</b></div>
     <div className="reportDetailTabs">
       <Link className={view === 'chart' ? 'active' : ''} href={`/finance/reports/${month}?view=chart`}>Chart</Link>

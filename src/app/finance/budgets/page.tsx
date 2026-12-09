@@ -14,7 +14,7 @@ export default async function Budgets({ searchParams }: { searchParams: Promise<
   const id = await getLang() === 'id';
   const used = (categoryId: string) => data.transactions.filter(t => t.type === 'expense' && t.category_id === categoryId).reduce((sum, transaction) => sum + Number(transaction.amount), 0);
 
-  return <Shell title={id ? 'Budget' : 'Budgets'}>
+  return <Shell title={id ? 'Budget' : 'Budgets'} quickFab={false}>
     <div className="editPageNav"><Link className="btn ghost" href="/finance">{String.fromCodePoint(8592)} {id ? 'Kembali ke Finance' : 'Back to Finance'}</Link></div>
     {params.error && <div className="notice error">{params.error}</div>}
     <ActionForm className="card form" action={createBudget}>
