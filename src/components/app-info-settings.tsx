@@ -78,19 +78,34 @@ export function AppInfoSettings({ lang }: { lang: 'en' | 'id' }) {
     : state.status === 'downloaded' ? (id ? `v${state.version} siap. Simpan pekerjaan sebelum restart.` : `v${state.version} ready. Save your work before restarting.`)
     : state.status === 'unsupported' ? (id ? 'Update tersedia melalui aplikasi desktop.' : 'Updates are available in the desktop app.') : '';
 
-  return <details className="card appInfoCard collapsibleCard" open aria-labelledby="app-info-title">
+  return <details id="about" className="card settingsCard appInfoCard collapsibleCard" open aria-labelledby="app-info-title">
     <summary className="settingsSectionHeader">
-      <div><span className="pill">{id ? 'Informasi' : 'Info'}</span><h2 id="app-info-title">{id ? 'Informasi Aplikasi' : 'App Information'}</h2><p className="muted noMargin">{id ? 'Detail versi dan pembaruan aplikasi.' : 'Version details and app updates.'}</p></div>
+      <div className="settingsHeaderLead">
+        <span className="settingsIconBadge"><Info size={18} aria-hidden="true" /></span>
+        <div>
+          <h2 id="app-info-title">{id ? 'Informasi Aplikasi' : 'App Information'}</h2>
+          <p className="muted noMargin">{id ? 'Detail versi dan pembaruan aplikasi.' : 'Version details and app updates.'}</p>
+        </div>
+      </div>
       <span className="collapseToggle">
-        <Info size={21} aria-hidden="true" />
+        {version && <span className="settingsStatusPill mono">v{version}</span>}
         <ChevronDown size={18} className="collapseChevron" aria-hidden="true" />
       </span>
     </summary>
-    <div className="appInfoRow">
-      <div><strong>{id ? 'Versi' : 'Version'}</strong><p className="muted noMargin" style={{ fontSize: '12px' }}>{version ? `Life OS v${version}` : (id ? 'Versi desktop belum tersedia' : 'Desktop version unavailable')}</p></div>
-      <button type="button" className="btn ghost" disabled={busy || checking || downloading || state.status === 'unsupported'} onClick={() => void update()}>{label}</button>
+    <div className="settingsStack">
+      <div className="appInfoRow">
+        <div>
+          <strong>{id ? 'Versi terpasang' : 'Installed version'}</strong>
+          <p className="muted noMargin" style={{ fontSize: '12px' }}>{version ? `Life OS v${version}` : (id ? 'Versi desktop belum tersedia' : 'Desktop version unavailable')}</p>
+        </div>
+        <button type="button" className="btn ghost" disabled={busy || checking || downloading || state.status === 'unsupported'} onClick={() => void update()}>{label}</button>
+      </div>
+      {message && <p className="appInfoStatus" role="status" aria-live="polite">{message}</p>}
+      {downloading && (
+        <div className="appInfoProgressTrack" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(state.percent || 0)} aria-label={id ? 'Progres unduhan update' : 'Update download progress'}>
+          <div className="appInfoProgressFill" style={{ width: `${Math.min(100, Math.max(0, state.percent || 0))}%` }} />
+        </div>
+      )}
     </div>
-    <div role="status" aria-live="polite">{message && <p className="muted" style={{ fontSize: '12px', padding: '8px 10px', background: 'var(--surface2)', borderRadius: '8px', margin: '6px 0 0' }}>{message}</p>}</div>
-    {downloading && <progress max={100} value={state.percent || 0} aria-label={id ? 'Progres unduhan update' : 'Update download progress'} style={{ width: '100%' }} />}
   </details>;
 }

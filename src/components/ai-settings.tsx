@@ -181,15 +181,23 @@ function AiProviderForm({ lang }: { lang: 'en' | 'id' }) {
   const providerEntries = (['openai', 'anthropic', '9router', 'hermes'] as AiProviderId[]).map((providerId) => [providerId, aiProviders[providerId]] as const);
   const providerName = aiProviders[config.provider]?.label ?? config.provider;
 
-  return <details className="card aiSettingsCard aiConnectionCard collapsibleCard" open aria-labelledby="ai-settings-title">
+  return <details id="ai" className="card settingsCard aiSettingsCard aiConnectionCard collapsibleCard" open aria-labelledby="ai-settings-title">
     <summary className="settingsSectionHeader">
-      <div><span className="pill">AI & API</span><h2 id="ai-settings-title">{id ? 'Koneksi AI' : 'AI connection'}</h2><p className="muted noMargin">{id ? 'Atur provider, model, base URL, dan API key langsung di sini.' : 'Set provider, model, base URL, and API key directly here.'}</p></div>
+      <div className="settingsHeaderLead">
+        <span className="settingsIconBadge"><KeyRound size={18} aria-hidden="true" /></span>
+        <div>
+          <h2 id="ai-settings-title">{id ? 'Koneksi AI' : 'AI connection'}</h2>
+          <p className="muted noMargin">{id ? 'Atur provider, model, base URL, dan API key langsung di sini.' : 'Set provider, model, base URL, and API key directly here.'}</p>
+        </div>
+      </div>
       <span className="collapseToggle">
-        <KeyRound size={21} aria-hidden="true" />
+        <span className={`aiConnectionStatus ${connectionState}`} role="status">
+          <span className="aiStatusDot" aria-hidden="true" />
+          {connectionState === 'connected' ? (id ? `Terhubung · ${providerName}` : `Connected · ${providerName}`) : connectionState === 'error' ? (id ? 'Koneksi gagal' : 'Connection failed') : (id ? 'Belum terhubung' : 'Not connected')}
+        </span>
         <ChevronDown size={18} className="collapseChevron" aria-hidden="true" />
       </span>
     </summary>
-<div className={`aiConnectionStatus ${connectionState}`} role="status"><span className="aiStatusDot" aria-hidden="true" />{connectionState === "connected" ? (id ? `Terhubung · ${providerName}` : `Connected · ${providerName}`) : connectionState === "error" ? (id ? "Koneksi gagal" : "Connection failed") : (id ? "Belum terhubung" : "Not connected")}</div>
     <form className="aiDirectForm" onSubmit={handleSave}>
       <div className="settingsField">
         <span>Provider</span>
