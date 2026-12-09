@@ -1,13 +1,28 @@
-"use client";
+'use client';
 
-import Link from 'next/link';
+import { useEffect } from 'react';
+import { StatusStateCard } from '@/components/status-state';
 
-export default function ErrorPage({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  return <main className="shell"><section className="card form" role="alert">
-    <h1>Halaman belum dapat dimuat</h1>
-    <p>Periksa koneksi lalu coba lagi. Data yang sudah tersimpan tetap tersedia.</p>
-    <p lang="en">Unable to load this page. Check your connection and retry. Saved data is preserved.</p>
-    <button className="btn" type="button" onClick={reset}>Coba lagi / Retry</button>
-    <Link className="btn ghost" href="/">Beranda / Home</Link>
-  </section></main>;
+export default function ErrorPage({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  useEffect(() => {
+    console.error(error);
+  }, [error]);
+
+  const detail = [error?.message, error?.digest ? `Digest: ${error.digest}` : ''].filter(Boolean).join(' · ');
+
+  return (
+    <main className="shell">
+      <StatusStateCard
+        kind="error"
+        onRetry={reset}
+        detail={detail || undefined}
+      />
+    </main>
+  );
 }

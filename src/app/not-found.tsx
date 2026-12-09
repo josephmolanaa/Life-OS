@@ -1,14 +1,12 @@
-import Link from 'next/link';
+import { Shell } from '@/components/finance/layout';
+import { StatusStateCard } from '@/components/status-state';
+import { getLang } from '@/lib/i18n';
 
-export default function NotFound() {
+export default async function NotFound() {
+  const lang = await getLang();
   return (
-    <main className="shell">
-      <section className="card form">
-        <span className="pill">404</span>
-        <b>Page not found</b>
-        <p className="muted noMargin">The page you&apos;re looking for doesn&apos;t exist.</p>
-        <Link href="/" className="btn">Go home</Link>
-      </section>
-    </main>
+    <Shell title="404" quickFab={false}>
+      <StatusStateCard kind="not-found" lang={lang} badge="404" showSettingsLink />
+    </Shell>
   );
 }

@@ -1,11 +1,30 @@
 ﻿'use client';
 
-export default function Error({ error, reset }: { error: Error; reset: () => void }) {
+import { useEffect } from 'react';
+import { StatusStateCard } from '@/components/status-state';
+
+export default function CareerError({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  useEffect(() => {
+    console.error(error);
+  }, [error]);
+
+  const id = typeof document !== 'undefined' && /(^| )finance-lang=id/.test(document.cookie);
+  const detail = [error?.message, error?.digest ? `Digest: ${error.digest}` : ''].filter(Boolean).join(' · ');
+
   return (
-    <div className="card" style={{ padding: '24px', display: 'grid', gap: '12px' }}>
-      <h2 style={{ margin: 0, fontSize: '18px' }}>Career module error</h2>
-      <p className="muted" style={{ margin: 0 }}>{error.message}</p>
-      <button className="btn" type="button" onClick={() => reset()}>Try again</button>
-   </div>
+    <StatusStateCard
+      kind="error"
+      badge="CAREER"
+      title={id ? 'Modul karier belum dapat dimuat' : 'Career module unavailable'}
+      description={id ? 'Terjadi kendala saat mengambil data karier dan keahlian Anda. Coba muat ulang sebentar lagi.' : 'We ran into an issue loading your career and skill logs. Retry to reconnect.'}
+      onRetry={reset}
+      detail={detail || undefined}
+    />
   );
 }
