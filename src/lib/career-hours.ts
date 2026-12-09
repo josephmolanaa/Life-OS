@@ -10,7 +10,29 @@ const SKILL_APP_MAPPING: Record<string, string> = {
   'cursor': 'ai_engineering',
   'github': 'git_version_control',
   'fastapi': 'api_development',
+  'uvicorn': 'api_development',
+  'pydantic': 'api_development',
+  'starlette': 'api_development',
+  'swagger': 'api_development',
+  'postman': 'api_development',
+  'insomnia': 'api_development',
+  'rest api': 'api_development',
+  'openapi': 'api_development',
+  'api development': 'api_development',
+  'docker': 'mlops',
+  'kubernetes': 'mlops',
+  'huggingface': 'nlp',
+  'langchain': 'ai_engineering',
+  'llamaindex': 'ai_engineering',
+  'ollama': 'ai_engineering',
+  'anthropic': 'ai_engineering',
+  'openai': 'ai_engineering',
   'postgresql': 'database',
+  'postgres': 'database',
+  'mysql': 'database',
+  'sqlite': 'database',
+  'mongodb': 'database',
+  'redis': 'database',
   'aws': 'cloud_basics',
   'gcp': 'cloud_basics',
   'azure': 'cloud_basics',
@@ -30,6 +52,11 @@ const SKILL_APP_MAPPING: Record<string, string> = {
 const SKILL_TODO_MAPPING: Record<string, string> = {
   'belajar ai': 'machine_learning',
   'belajar python': 'python',
+  'fastapi': 'api_development',
+  'api development': 'api_development',
+  'backend api': 'api_development',
+  'endpoint': 'api_development',
+  'rest api': 'api_development',
   'pytorch': 'deep_learning',
   'tensorflow': 'deep_learning',
   'github streak': 'git_version_control',
@@ -47,9 +74,17 @@ function normalizeWindowTitle(title: string): string {
   return title.toLowerCase();
 }
 
-function getSkillSlugFromApp(app: string, window: string): string | null {
+function getSkillSlugFromApp(app: string, window: string, validSlugs?: Set<string>): string | null {
   const normApp = normalizeAppName(app);
   const normWindow = normalizeWindowTitle(window);
+
+  if (validSlugs) {
+    if (validSlugs.has(app)) return app;
+    if (validSlugs.has(normApp)) return normApp;
+    for (const slug of validSlugs) {
+      if (normWindow.includes(`[${slug}]`) || normWindow.includes(`skill:${slug}`)) return slug;
+    }
+  }
 
   for (const [key, slug] of Object.entries(SKILL_APP_MAPPING)) {
     if (normApp.includes(normalizeAppName(key))) return slug;
@@ -61,8 +96,15 @@ function getSkillSlugFromApp(app: string, window: string): string | null {
   return null;
 }
 
-function getSkillSlugFromTodo(label: string): string | null {
+function getSkillSlugFromTodo(label: string, validSlugs?: Set<string>): string | null {
   const normLabel = label.toLowerCase();
+
+  if (validSlugs) {
+    for (const slug of validSlugs) {
+      if (normLabel.includes(`[${slug}]`) || normLabel.includes(`[skill:${slug}]`)) return slug;
+    }
+  }
+
   for (const [key, slug] of Object.entries(SKILL_TODO_MAPPING)) {
     if (normLabel.includes(key.toLowerCase())) return slug;
   }
@@ -75,23 +117,38 @@ export async function getSkillHoursSummary(
   skills: CareerSkill[],
 ): Promise<SkillHoursSummary[]> {
   const result: SkillHoursSummary[] = [];
+  const validSlugs = new Set(skills.map(s => s.slug));
 
-  const { data: cacheData, error: cacheError } = await supabase
-    .from('activity_events_cache')
-    .select('app, window, duration_seconds, event_timestamp')
-    .eq('user_id', userId)
-    .gte('event_timestamp', new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString())
-    .order('event_timestamp', { ascending: false });
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const [recentRes, olderManualRes] = await Promise.all([
+    supabase
+      .from('activity_events_cache')
+      .select('app, window, duration_seconds, event_timestamp')
+      .eq('user_id', userId)
+      .gte('event_timestamp', thirtyDaysAgo)
+      .order('event_timestamp', { ascending: false }),
+    supabase
+      .from('activity_events_cache')
+      .select('app, window, duration_seconds, event_timestamp')
+      .eq('user_id', userId)
+      .in('source', ['focus_session', 'manual_log'])
+      .lt('event_timestamp', thirtyDaysAgo),
+  ]);
+
+  const cacheData = [
+    ...(recentRes.data || []),
+    ...(olderManualRes.data || []),
+  ];
 
   const skillMinutes: Record<string, { total: number; today: number; thisWeek: number }> = {};
 
-  if (cacheData && !cacheError) {
+  if (cacheData.length > 0) {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const weekStart = new Date(todayStart.getTime() - 7 * 24 * 60 * 60 * 1000);
 
     for (const event of cacheData) {
-      const slug = getSkillSlugFromApp(event.app, event.window);
+      const slug = getSkillSlugFromApp(event.app, event.window, validSlugs);
       if (!slug) continue;
 
       const minutes = Math.round(event.duration_seconds / 60);
@@ -116,7 +173,7 @@ export async function getSkillHoursSummary(
     .from('todos')
     .select('label, done, updated_at')
     .eq('user_id', userId)
-    .gte('updated_at', new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString());
+    .gte('updated_at', thirtyDaysAgo);
 
   if (todos && !todosError) {
     const todayStart = new Date();
@@ -124,7 +181,7 @@ export async function getSkillHoursSummary(
     const weekStart = new Date(todayStart.getTime() - 7 * 24 * 60 * 60 * 1000);
 
     for (const todo of todos) {
-      const slug = getSkillSlugFromTodo(todo.label);
+      const slug = getSkillSlugFromTodo(todo.label, validSlugs);
       if (!slug) continue;
 
       const minutes = todo.done ? 60 : 0;
