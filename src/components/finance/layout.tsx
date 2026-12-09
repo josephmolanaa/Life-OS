@@ -27,9 +27,9 @@ import {
   LogOut
 } from 'lucide-react';
 import { QuickFab } from './quick-fab';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { createClient } from '@/lib/supabase/client';
-import { getLang, type Lang } from '@/lib/i18n';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { type Lang } from '@/lib/i18n';
+import { useUserSession } from '@/components/user-session-provider';
 
 const navGroups = [
   {
@@ -81,7 +81,7 @@ const navGroups = [
   {
     title: 'Ideas & Inversion',
     items: [
-      { href: '/ideas', label: 'Bunch Of Ideas', Icon: Lightbulb },
+      { href: '/ideas', label: 'Bunch of Ideas', Icon: Lightbulb },
     ],
   },
   {
@@ -97,23 +97,12 @@ const groupLabels: Record<Lang, Record<string, string>> = {
 };
 
 const navLabels: Record<Lang, Record<string, string>> = {
-  en: { '/todoist/inbox': 'Inbox', '/todoist/today': 'Today', '/todoist/upcoming': 'Upcoming', '/': 'Dashboard', '/finance': 'Overview', '/finance/reports': 'Reports', '/finance/loans': 'Loans', '/activitywatch': 'Activity', '/habits': 'Habits', '/diary': 'Diary', '/career': 'Career', '/physique': 'Physique', '/social': 'Social', '/discipline': 'Discipline', '/study/jadwal': 'Schedule', '/study/rps': 'RPS', '/ideas': 'Bunch Of Ideas', '/settings': 'Settings' },
-  id: { '/todoist/inbox': 'Inbox', '/todoist/today': 'Hari ini', '/todoist/upcoming': 'Mendatang', '/': 'Dasbor', '/finance': 'Ringkasan', '/finance/reports': 'Laporan', '/finance/loans': 'Utang', '/activitywatch': 'Aktivitas', '/habits': 'Kebiasaan', '/diary': 'Catatan', '/career': 'Karier', '/physique': 'Fisik', '/social': 'Sosial', '/discipline': 'Disiplin', '/study/jadwal': 'Jadwal', '/study/rps': 'RPS', '/ideas': 'Bunch Of Ideas', '/settings': 'Pengaturan' },
+  en: { '/todoist/inbox': 'Inbox', '/todoist/today': 'Today', '/todoist/upcoming': 'Upcoming', '/': 'Dashboard', '/finance': 'Overview', '/finance/reports': 'Reports', '/finance/loans': 'Loans', '/activitywatch': 'Activity', '/habits': 'Habits', '/diary': 'Diary', '/career': 'Career', '/physique': 'Physique', '/social': 'Social', '/discipline': 'Discipline', '/study/jadwal': 'Schedule', '/study/rps': 'RPS', '/ideas': 'Bunch of Ideas', '/settings': 'Settings' },
+  id: { '/todoist/inbox': 'Inbox', '/todoist/today': 'Hari ini', '/todoist/upcoming': 'Mendatang', '/': 'Dasbor', '/finance': 'Ringkasan', '/finance/reports': 'Laporan', '/finance/loans': 'Utang', '/activitywatch': 'Aktivitas', '/habits': 'Kebiasaan', '/diary': 'Catatan', '/career': 'Karier', '/physique': 'Fisik', '/social': 'Sosial', '/discipline': 'Disiplin', '/study/jadwal': 'Jadwal', '/study/rps': 'RPS', '/ideas': 'Bunch of Ideas', '/settings': 'Pengaturan' },
 };
 export function Topbar({ title }: { title: string }) {
-  const [email, setEmail] = useState('');
-  const [lang, setLang] = useState<Lang>('en');
-  useEffect(() => { getLang().then(setLang); }, []);
-  const [avatarUrl, setAvatarUrl] = useState('');
-
-  useEffect(() => {
-    createClient().auth.getUser().then(({ data }) => {
-      setEmail(data.user?.email ?? '');
-      setAvatarUrl(String(data.user?.user_metadata?.avatar_url ?? ''));
-    });
-  }, []);
-
-  const name = email.split('@')[0] || 'User';
+  const { lang, email, displayName, avatarUrl } = useUserSession();
+  const name = displayName || email.split('@')[0] || 'User';
 
   return <header className="topbar">
     <div className="topbarLeft"><h1>{title}</h1></div>
@@ -149,6 +138,8 @@ function subscribeCompact(onChange: () => void) {
 
 export function BottomNav() {
   const pathname = usePathname();
+  const { lang, pendingHref, startNavigation } = useUserSession();
+  const activePath = pendingHref ?? pathname;
   const menuRef = useRef<HTMLDialogElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const savedGroups = useSyncExternalStore(subscribeSidebar, sidebarSnapshot, () => '{}');
@@ -157,16 +148,15 @@ export function BottomNav() {
     const parsed = JSON.parse(savedGroups);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) collapsedGroups = parsed;
   } catch { /* Ignore malformed browser preferences. */ }
-  const [lang, setLang] = useState<Lang>('en');
   const isCompact = useSyncExternalStore(subscribeCompact, () => window.matchMedia('(max-width: 1100px)').matches, () => false);
-
-  useEffect(() => { getLang().then(setLang); }, []);
 
   useEffect(() => {
     if (window.matchMedia('(max-width: 760px)').matches) {
       document.querySelector('.bottom [aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    } else {
+      document.querySelector('.navScroll [aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
     }
-  }, [pathname, isCompact]);
+  }, [activePath, isCompact]);
 
   const primaryNavGroups = navGroups.filter(group => group.title !== 'System');
   const systemItems = navGroups.find(group => group.title === 'System')?.items ?? [];
@@ -189,9 +179,9 @@ export function BottomNav() {
             {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
           </button>
           {(!isCollapsed || isCompact) && group.items.map(({ href, label, Icon }) => {
-            const isActive = pathname === href || (href !== '/' && href !== '/finance' && pathname.startsWith(`${href}/`));
+            const isActive = activePath === href || (href !== '/' && href !== '/finance' && activePath.startsWith(`${href}/`));
             const localizedLabel = navLabels[lang][href] ?? label;
-            return <Link key={href} href={href} aria-label={localizedLabel} title={localizedLabel} aria-current={isActive ? 'page' : undefined} className={`nav-item ${isActive ? 'active' : ''}`}>
+            return <Link key={href} href={href} onClick={() => startNavigation(href)} aria-label={localizedLabel} title={localizedLabel} aria-current={isActive ? 'page' : undefined} className={`nav-item ${isActive ? 'active' : ''}`}>
               <span className="nav-icon"><Icon size={18} strokeWidth={2.1} aria-hidden="true" /></span>
               <span className="nav-label">{localizedLabel}</span>
             </Link>;
@@ -201,8 +191,8 @@ export function BottomNav() {
     </div>
     <div className="navFooter">
       {systemItems.map(({ href, label, Icon }) => {
-        const isActive = pathname === href || (href === '/settings' && pathname.startsWith('/finance/settings'));
-        return <Link key={href} href={href} aria-label={navLabels[lang][href] ?? label} title={navLabels[lang][href] ?? label} aria-current={isActive ? 'page' : undefined} className={`nav-item nav-footer-item ${isActive ? 'active' : ''}`}>
+        const isActive = activePath === href || (href === '/settings' && activePath.startsWith('/finance/settings'));
+        return <Link key={href} href={href} onClick={() => startNavigation(href)} aria-label={navLabels[lang][href] ?? label} title={navLabels[lang][href] ?? label} aria-current={isActive ? 'page' : undefined} className={`nav-item nav-footer-item ${isActive ? 'active' : ''}`}>
           <span className="nav-icon"><Icon size={18} strokeWidth={2.1} aria-hidden="true" /></span>
           <span className="nav-label">{navLabels[lang][href] ?? label}</span>
         </Link>;
@@ -213,14 +203,14 @@ export function BottomNav() {
   <nav className="mobilePrimaryNav" aria-label={lang === 'id' ? 'Navigasi utama' : 'Primary navigation'}>
     {['/', '/finance', '/habits', '/diary'].map(href => {
       const item = navGroups.flatMap(group => group.items).find(item => item.href === href)!;
-      const active = pathname === href || (href === '/finance' && pathname.startsWith('/finance/'));
-      return <Link key={href} href={href} aria-current={active ? 'page' : undefined}><item.Icon size={20} aria-hidden="true" /><span>{href === '/finance' ? (lang === 'id' ? 'Keuangan' : 'Finance') : navLabels[lang][href]}</span></Link>;
+      const active = activePath === href || (href === '/finance' && activePath.startsWith('/finance/'));
+      return <Link key={href} href={href} onClick={() => startNavigation(href)} aria-current={active ? 'page' : undefined}><item.Icon size={20} aria-hidden="true" /><span>{href === '/finance' ? (lang === 'id' ? 'Keuangan' : 'Finance') : navLabels[lang][href]}</span></Link>;
     })}
     <button ref={menuButtonRef} type="button" aria-haspopup="dialog" onClick={() => menuRef.current?.showModal()}><LayoutGrid size={20} aria-hidden="true" /><span>{lang === 'id' ? 'Semua' : 'All'}</span></button>
   </nav>
   <dialog className="mobileNavigationDialog" ref={menuRef} aria-labelledby="mobile-menu-title" onClose={() => menuButtonRef.current?.focus()}>
     <div className="mobileMenuHeading"><h2 id="mobile-menu-title">Life OS</h2><button type="button" onClick={() => menuRef.current?.close()}>{lang === 'id' ? 'Tutup' : 'Close'}</button></div>
-    {navGroups.map(group => <section key={group.title}><h3>{groupLabels[lang][group.title]}</h3><div className="mobileMenuLinks">{group.items.map(({ href, Icon }) => <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined} onClick={() => menuRef.current?.close()}><Icon size={20} aria-hidden="true" />{navLabels[lang][href]}</Link>)}</div></section>)}
+    {navGroups.map(group => <section key={group.title}><h3>{groupLabels[lang][group.title]}</h3><div className="mobileMenuLinks">{group.items.map(({ href, Icon }) => <Link key={href} href={href} aria-current={activePath === href ? 'page' : undefined} onClick={() => { startNavigation(href); menuRef.current?.close(); }}><Icon size={20} aria-hidden="true" />{navLabels[lang][href]}</Link>)}</div></section>)}
   </dialog>
   </>;
 }

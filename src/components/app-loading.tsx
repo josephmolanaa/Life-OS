@@ -2,12 +2,13 @@ import { Suspense, type CSSProperties } from 'react';
 import { FinanceModuleLoading, type FinanceLoadingVariant } from '@/components/finance/loading-content';
 import { Shell } from '@/components/finance/layout';
 import { ReportDetailLoading, ReportDetailLoadingFallback } from '@/components/report-detail-loading';
+import { HuntCardSkeleton, ModuleCardsSkeleton, PillarCardSkeleton, TodoListSkeleton } from '@/components/skeleton';
 
 export function AppLoading() {
   return <PageLoading title="Loading..." variant="home" />;
 }
 
-type LoadingVariant = 'home' | 'finance' | 'reports' | 'report-realtime' | 'report-custom' | 'report-detail' | 'loans' | 'account' | 'dashboard' | 'study' | 'list' | 'form' | 'transaction-new' | 'transaction-edit' | 'wallet-edit' | 'settings' | 'habits' | 'diary' | 'career' | 'physique' | 'social' | 'discipline' | 'schedule' | 'rps' | 'login' | FinanceLoadingVariant;
+type LoadingVariant = 'home' | 'finance' | 'reports' | 'report-realtime' | 'report-custom' | 'report-detail' | 'loans' | 'account' | 'dashboard' | 'study' | 'list' | 'form' | 'transaction-new' | 'transaction-edit' | 'wallet-edit' | 'settings' | 'habits' | 'diary' | 'career' | 'physique' | 'social' | 'discipline' | 'schedule' | 'rps' | 'login' | 'ideas' | 'todoist' | FinanceLoadingVariant;
 
 function Line({ width = '100%', height = 16, style }: { width?: CSSProperties['width']; height?: number; style?: CSSProperties }) {
   return <span className="loadingLine" style={{ width, maxWidth: '100%', height, flexShrink: 0, ...style }} />;
@@ -33,11 +34,13 @@ function Tabs({ count = 3, detail = false }: { count?: number; detail?: boolean 
 }
 
 function DashboardLoadingContent() {
+  // Same order and shapes as LifeOsDashboard: pillars, consistency graph, hunt + tasks, modules.
   return <div className="lifeDashboard dashboardLoadingSkeleton" aria-hidden="true">
-    <div className="dashboardSplit"><div className="card skeletonBlock" /><div className="card skeletonBlock" /></div>
-    <div className="dashboardPillars">{Array.from({ length: 5 }, (_, index) => <div className="card dashboard-card skeletonCard" key={index} />)}</div>
-    <section className="card consistencyCard consistencyLoadingCard"><div className="consistencyHeader"><div><Line width={190} height={22} /><Line width={250} height={16} style={{ marginTop: 8 }} /></div><Line width={58} height={24} /></div><div className="consistencyScroll"><div className="consistencyYearGrid"><div className="consistencyMonths">{Array.from({ length: 53 }, (_, index) => <Line key={index} height={12} />)}</div><div className="consistencyWeekGrid">{Array.from({ length: 53 }, (_, week) => <div className="consistencyWeek" key={week}>{Array.from({ length: 7 }, (_, day) => <Line key={day} height={12} style={{ borderRadius: 2 }} />)}</div>)}</div></div></div></section>
-    <div className="moduleSkeleton"><div className="card skeletonBlock" /><div className="card skeletonBlock" /></div>
+    <div className="dashboardPillars">{Array.from({ length: 5 }, (_, index) => <PillarCardSkeleton key={index} />)}</div>
+    {/* Same classes as ConsistencyGraph so the skeleton takes the real card's size. */}
+    <section className="card consistencyCard skeletonReveal"><div className="consistencyHeader"><Line width={260} height={18} /><Line width={90} height={14} /></div><div className="consistencyScroll"><div className="consistencyCalendar"><div className="consistencyMonths" /><div className="consistencyDayLabels" /><div className="consistencyCells">{Array.from({ length: 371 }, (_, index) => <span key={index} />)}</div></div></div><div className="consistencyLegend"><Line width={120} height={12} /></div></section>
+    <div className="dashboardSplit"><HuntCardSkeleton /><TodoListSkeleton /></div>
+    <ModuleCardsSkeleton />
   </div>;
 }
 
@@ -149,11 +152,41 @@ function LoginLoadingContent() {
 
 function SettingsLoadingContent() {
   return <div className="generalSettings settingsLoadingSkeleton" aria-hidden="true">
-    <div className="settingsPageHeader"><Line width={170} height={17} /><Line width="55%" height={38} /></div>
-    <div className="card generalSettingsCard"><div className="settingsSectionHeader"><div className="loadingStack" style={{ width: '100%' }}><Line width={85} height={32} /><Heading subtitle /></div></div><div className="generalSettingRow"><Line width={42} height={42} /><Heading subtitle /><Line width={160} height={38} /></div></div>
-    <div className="card generalSettingsLinks"><div className="settingsSectionHeader"><div className="loadingStack" style={{ width: '100%' }}><Line width={160} height={32} /><Heading /></div></div><div className="settingsLink"><Line width="55%" height={21} /></div><div className="settingsLink"><Line width="65%" height={21} /></div></div>
-    <div className="card appInfoCard"><div className="settingsSectionHeader"><div className="loadingStack" style={{ width: '100%' }}><Line width={90} height={32} /><Heading subtitle /></div><Line width={21} height={21} /></div><div className="appInfoRow"><div className="loadingStack"><Line width={55} height={18} /><Line width={125} height={16} /></div><Line width={125} height={39} /></div><div className="appInfoRow"><div className="loadingStack"><Line width={48} height={18} /><Line width={190} height={16} /></div></div></div>
-    <div className="card aiSettingsCard aiConnectionCard"><div className="settingsSectionHeader"><div className="loadingStack" style={{ width: '100%' }}><Line width={85} height={32} /><Heading subtitle /></div></div><Line width={150} height={34} /><div className="aiDirectForm"><div className="settingsField"><Line width={90} height={18} /><div className="providerPicker">{[0, 1, 2].map(index => <div className="providerCard" key={index}><Heading subtitle /></div>)}</div></div><div className="aiDirectGrid"><Field label /><Field label /><div className="aiKeyField"><Field label /></div></div><div className="aiWizardActions"><Line width={140} height={40} /><Line width={180} height={40} /></div></div><div className="aiSecurityNote"><Line height={40} /></div></div>
+    <div className="settingsPageHeader"><Line width={140} height={13} /><Line width="48%" height={32} /><Line width="64%" height={18} /></div>
+    {[0, 1, 2].map(index => (
+      <div className="card settingsCard" key={index}>
+        <div className="settingsSectionHeader">
+          <div className="settingsHeaderLead"><Line width={38} height={38} style={{ borderRadius: 10 }} /><div className="loadingStack"><Line width={180} height={18} /><Line width={260} height={14} /></div></div>
+        </div>
+        <div className="settingRow"><Heading subtitle /><Line width={120} height={34} /></div>
+      </div>
+    ))}
+    <div className="card settingsCard">
+      <div className="settingsSectionHeader"><div className="settingsHeaderLead"><Line width={38} height={38} style={{ borderRadius: 10 }} /><Heading subtitle /></div></div>
+      <div className="providerPicker">{[0, 1, 2, 3].map(index => <div className="providerCard" key={index}><Heading subtitle /></div>)}</div>
+      <div className="aiDirectGrid"><Field label /><Field label /><div className="aiKeyField"><Field label /></div></div>
+    </div>
+  </div>;
+}
+
+function IdeasLoadingContent() {
+  return <div className="routeLoading" style={{ maxWidth: 1180, marginInline: 'auto' }} aria-hidden="true">
+    <div className="row" style={{ alignItems: 'center' }}><Heading subtitle /><Line width={130} height={38} style={{ borderRadius: 9 }} /></div>
+    <div className="grid grid2">{[0, 1, 2, 3].map(index => (
+      <div className="card" style={{ padding: 20, display: 'grid', gap: 12 }} key={index}>
+        <Line width={85} height={22} style={{ borderRadius: 999 }} />
+        <Line width="65%" height={22} />
+        <Line width="92%" height={16} />
+        <Line width="75%" height={16} />
+      </div>
+    ))}</div>
+  </div>;
+}
+
+function TodoistLoadingContent() {
+  return <div className="routeLoading" style={{ maxWidth: 960, marginInline: 'auto' }} aria-hidden="true">
+    <div className="row" style={{ alignItems: 'center' }}><Heading subtitle /><Line width={110} height={36} style={{ borderRadius: 9 }} /></div>
+    <div className="card" style={{ padding: 20 }}><Rows count={5} /></div>
   </div>;
 }
 
@@ -225,6 +258,8 @@ function LoadingContent({ variant, blocks }: { variant: LoadingVariant; blocks: 
     case 'rps': return <RpsLoadingContent />;
     case 'account': return <AccountLoadingContent />;
     case 'settings': return <SettingsLoadingContent />;
+    case 'ideas': return <IdeasLoadingContent />;
+    case 'todoist': return <TodoistLoadingContent />;
     case 'wallets': case 'transactions': case 'budgets': case 'net-worth': case 'btc': case 'activity': case 'finance-settings': return <FinanceModuleLoading variant={variant} />;
     case 'list': return <ListLoadingContent rows={blocks} />;
     case 'form': return <FormLoadingContent />;

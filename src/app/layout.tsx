@@ -6,6 +6,8 @@ import { PrivacyProvider } from '@/components/finance/privacy-context';
 import { PwaRegister } from '@/components/pwa-register';
 import { AiSettingsProvider } from '@/components/ai-settings';
 import { FloatingAiChat } from '@/components/floating-ai-chat';
+import { NetworkStatusBanner } from '@/components/network-status-banner';
+import { UserSessionProvider } from '@/components/user-session-provider';
 import { getLang } from '@/lib/i18n';
 
 export const metadata: Metadata = {
@@ -47,9 +49,12 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       </head>
       <body>
         <PwaRegister />
-        <PrivacyProvider>
-          <AiSettingsProvider>{children}<FloatingAiChat /></AiSettingsProvider>
-        </PrivacyProvider>
+        <UserSessionProvider initialLang={lang}>
+          <NetworkStatusBanner />
+          <PrivacyProvider>
+            <AiSettingsProvider>{children}<FloatingAiChat /></AiSettingsProvider>
+          </PrivacyProvider>
+        </UserSessionProvider>
       </body>
     </html>
   );
