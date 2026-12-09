@@ -158,6 +158,12 @@ while ($true) {
             if ($s) { $s.TrySkipNextAsync() | Out-Null }
         } elseif ($cmd -eq 'previous') {
             if ($s) { $s.TrySkipPreviousAsync() | Out-Null }
+        } elseif ($cmd.StartsWith('seek ')) {
+            $sec = 0.0
+            if ($s -and [double]::TryParse($cmd.Substring(5), [System.Globalization.CultureInfo]::InvariantCulture, [ref]$sec)) {
+                $ticks = [long]([Math]::Max(0, [Math]::Round($sec * 10000000)))
+                $s.TryChangePlaybackPositionAsync($ticks) | Out-Null
+            }
         } elseif ($cmd.StartsWith('setVolume ')) {
             $val = [float]($cmd.Substring(10))
             [DuckiesAudio.AudioPoll]::SetVolume($val)

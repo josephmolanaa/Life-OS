@@ -1,11 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CheckSquare, Clock, Droplets, Cat, FolderDown, Pause, Play, RotateCcw, Minus, Plus, Bell, BellOff, Volume2, Volume1, VolumeX, X, FileText, Pencil, CalendarDays, Clock3, Flag, Music, SkipBack, SkipForward, ChevronLeft, ChevronRight, MessageSquare, Zap } from 'lucide-react';
+import Link from 'next/link';
+import { CheckSquare, Clock, Droplets, Cat, FolderDown, Pause, Play, RotateCcw, Minus, Plus, Bell, BellOff, Volume2, Volume1, VolumeX, X, FileText, Pencil, CalendarDays, Clock3, Flag, Music, SkipBack, SkipForward, ChevronLeft, ChevronRight, ChevronUp, MessageSquare, Zap, Copy, Trash2, Sparkles } from 'lucide-react';
 import { useTodoistTasks } from '@/components/use-todoist-tasks';
 import { duckiesDisplayKey, formatCountdown, readDuckiesDisplay, type DuckiesDisplay } from '@/lib/duckies-display';
 import { getLang, type Lang } from '@/lib/i18n';
 import { PixelDuck, duckScenes, type DuckScene } from '@/components/pixel-duck';
+import { localDate } from '@/lib/todoist';
+import { getActiveHuntDate, readWaterForDate, writeWaterForDate, syncHuntPillar, HUNT_STORAGE_EVENT } from '@/lib/hunt-storage';
 
 type Tab = 'tasks' | 'timer' | 'water' | 'media' | 'pet' | 'shelf';
 type VolumeState = { level: number; muted: boolean };
@@ -154,12 +157,15 @@ function chime(tone: Toast['tone']) {
 
 export default function DuckiesPage() {
   const [lang, setLang] = useState<Lang>('en');
+  const [isWebBrowser, setIsWebBrowser] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [tab, setTab] = useState<Tab>('tasks');
   const [focusMinutes, setFocusMinutes] = useState(25);
   const [seconds, setSeconds] = useState(25 * 60);
   const [running, setRunning] = useState(false);
   const [water, setWater] = useState(0);
+  const [waterDate, setWaterDate] = useState('');
+  const waterDateRef = useRef('');
   const [waterGoal, setWaterGoal] = useState(2000);
   const [reminderMinutes, setReminderMinutes] = useState(0);
   const [pet, setPet] = useState<DuckScene>('idle');
@@ -186,6 +192,7 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
   const [addDraft, setAddDraft] = useState('');
   const [adding, setAdding] = useState(false);
   const [completing, setCompleting] = useState<string[]>([]);
+  const [copiedShelfId, setCopiedShelfId] = useState<number | null>(null);
   const [newMeta, setNewMeta] = useState<TaskMeta>(emptyMeta);
   const [editing, setEditing] = useState<(TaskMeta & { id: string; label: string }) | null>(null);
   const [display, setDisplay] = useState<DuckiesDisplay>(() => readDuckiesDisplay(null));
@@ -212,28 +219,48 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
 
   useEffect(() => {
     getLang().then(setLang);
+    const hasDesktopBridge = Boolean(window.lifeOsDuckies);
+    setIsWebBrowser(!hasDesktopBridge);
     window.lifeOsDuckies?.getSettings().then(setSettings).catch(() => {});
-    document.documentElement.style.background = 'transparent';
-    document.body.style.background = 'transparent';
-    document.body.style.overflow = 'hidden';
+    if (hasDesktopBridge) {
+      document.documentElement.style.background = 'transparent';
+      document.body.style.background = 'transparent';
+      document.body.style.overflow = 'hidden';
+    }
     try {
       const saved = JSON.parse(localStorage.getItem('lifeos-duckies-state') || '{}');
       if (Number.isInteger(saved.seconds) && saved.seconds >= 0 && saved.seconds <= 86400) setSeconds(saved.seconds);
-      if (Number.isInteger(saved.water) && saved.water >= 0 && saved.water <= 10000 && saved.day === new Date().toDateString()) setWater(saved.water);
     } catch { /* Corrupt state falls back to defaults. */ }
+    const syncWaterState = () => {
+      const activeDate = getActiveHuntDate();
+      waterDateRef.current = activeDate;
+      setWaterDate(activeDate);
+      const latest = readWaterForDate(activeDate);
+      setWater(latest.ml);
+      setWaterGoal(latest.goal);
+    };
+    syncWaterState();
     setDnd(localStorage.getItem('lifeos-duckies-dnd') === '1');
     const minutes = readNumber('lifeos-duckies-focus', 25, 1, 180);
     setFocusMinutes(minutes);
     try { if (!Number.isInteger(JSON.parse(localStorage.getItem('lifeos-duckies-state') || '{}').seconds)) setSeconds(minutes * 60); } catch { setSeconds(minutes * 60); }
-    setWaterGoal(readNumber('lifeos-duckies-water-goal', 2000, 250, 10000));
     setReminderMinutes(readNumber('lifeos-duckies-water-reminder', 0, 0, 240));
     const savedPet = localStorage.getItem('lifeos-duckies-pet');
     if (duckScenes.includes(savedPet as DuckScene)) setPet(savedPet as DuckScene);
     // Desktop clock in the system locale; a string state skips re-renders until the minute changes.
     setDisplay(readDuckiesDisplay(localStorage.getItem(duckiesDisplayKey)));
-    const onStorage = (event: StorageEvent) => { if (event.key === duckiesDisplayKey) setDisplay(readDuckiesDisplay(event.newValue)); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === duckiesDisplayKey) setDisplay(readDuckiesDisplay(event.newValue));
+      if (!event.key || event.key.startsWith('lifeos-hunt-') || event.key.startsWith('lifeos-duckies-water')) {
+        syncWaterState();
+      }
+    };
     window.addEventListener('storage', onStorage);
-    const clockTimer = window.setInterval(() => setNow(new Date()), 5000);
+    window.addEventListener(HUNT_STORAGE_EVENT, syncWaterState);
+    const clockTimer = window.setInterval(() => {
+      setNow(new Date());
+      if (getActiveHuntDate() !== waterDateRef.current) syncWaterState();
+    }, 5000);
     const offSettings = window.lifeOsDuckies?.onSettings?.(setSettings);
 
     // Initial audio & media state from main
@@ -303,6 +330,7 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
     return () => {
       window.clearInterval(clockTimer);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener(HUNT_STORAGE_EVENT, syncWaterState);
       offSettings?.();
       offVol?.();
       offMedia?.();
@@ -456,7 +484,12 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
     if (showLyrics && line && box) box.scrollTo({ top: line.offsetTop - box.offsetTop - (box.clientHeight - line.offsetHeight) / 2, behavior: 'smooth' });
   }, [activeLyricIndex, showLyrics]);
   const toggleDnd = () => setDnd(value => { localStorage.setItem('lifeos-duckies-dnd', value ? '0' : '1'); return !value; });
-  useEffect(() => { localStorage.setItem('lifeos-duckies-state', JSON.stringify({ seconds, water, day: new Date().toDateString() })); }, [seconds, water]);
+  useEffect(() => {
+    try {
+      const existing = JSON.parse(localStorage.getItem('lifeos-duckies-state') || '{}');
+      localStorage.setItem('lifeos-duckies-state', JSON.stringify({ ...existing, seconds }));
+    } catch { /* Ignore storage errors. */ }
+  }, [seconds]);
 
   const notify = useCallback((next: Omit<Toast, 'id'>) => {
     if (dnd) return;
@@ -497,7 +530,12 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
     setFocusMinutes(next);
     if (!running) setSeconds(next * 60);
   };
-  const chooseGoal = (goal: number) => { localStorage.setItem('lifeos-duckies-water-goal', String(goal)); setWaterGoal(goal); };
+  const chooseGoal = (goal: number) => {
+    localStorage.setItem('lifeos-duckies-water-goal', String(goal));
+    setWaterGoal(goal);
+    const activeDate = waterDateRef.current || getActiveHuntDate();
+    if (water >= goal) void syncHuntPillar(activeDate, { water: 1 }, 'max');
+  };
   const chooseReminder = (minutes: number) => { localStorage.setItem('lifeos-duckies-water-reminder', String(minutes)); setReminderMinutes(minutes); };
   const choosePet = (scene: DuckScene) => { localStorage.setItem('lifeos-duckies-pet', scene); setPet(scene); };
   // Shelf: temporary, in-memory only. Files come from drag-drop or Ctrl+V; nothing is opened or uploaded.
@@ -563,10 +601,10 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
   const shape = useRef<[number, number]>([0, 0]);
   const applyShape = useCallback(() => {
     shape.current = [width, height];
-    const pad = 18, canvas = 600;
+    const pad = 4, canvas = 600;
     // .duckiesRoute flex-centers the pill, so the clip is centered too.
     const w = Math.min(canvas, width + pad * 2);
-    window.lifeOsDuckies?.setShape?.({ x: Math.max(0, Math.round((canvas - w) / 2)), y: 0, width: w, height: height + pad + 6 });
+    window.lifeOsDuckies?.setShape?.({ x: Math.max(0, Math.round((canvas - w) / 2)), y: 0, width: w, height: height + pad });
   }, [width, height]);
   // Grow the clip before the spring opens; shrink only after it settles so the close animation isn't cut off.
   useEffect(() => {
@@ -575,20 +613,55 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
     return () => window.clearTimeout(timer);
   }, [applyShape, width, height]);
   // Hover intent: a short dwell opens, a short grace closes, so passing the cursor across doesn't flicker.
+  // Never collapse while typing/adding/editing inside the island.
   const hoverTimer = useRef<number | undefined>(undefined);
   const hoverIn = () => { window.clearTimeout(hoverTimer.current); hoverTimer.current = window.setTimeout(() => setExpanded(true), 120); };
-  const hoverOut = () => { window.clearTimeout(hoverTimer.current); hoverTimer.current = window.setTimeout(() => setExpanded(false), 220); };
+  const hoverOut = () => {
+    window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => {
+      if (adding || editing) return;
+      const active = document.activeElement;
+      if (active && islandRef.current?.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
+      setExpanded(false);
+    }, 240);
+  };
+  const toggleSound = () => {
+    const next = { ...settings, sound: !settings.sound };
+    setSettings(next);
+    if (window.lifeOsDuckies?.setSettings) {
+      void window.lifeOsDuckies.setSettings(next).then(setSettings).catch(() => {});
+    }
+  };
   const dndLabel = dnd ? (id ? 'Matikan Jangan Ganggu' : 'Turn off Do Not Disturb') : (id ? 'Nyalakan Jangan Ganggu' : 'Turn on Do Not Disturb');
-  const bell = <button type="button" className={`islandBell ${dnd ? 'on' : ''}`} onClick={event => { event.stopPropagation(); toggleDnd(); }} aria-pressed={dnd} aria-label={dndLabel} title={dndLabel}>{dnd ? <BellOff size={14} aria-hidden="true" /> : <Bell size={14} aria-hidden="true" />}</button>;
+  const soundLabel = settings.sound ? (id ? 'Matikan suara Duckies' : 'Mute Duckies sound') : (id ? 'Nyalakan suara Duckies' : 'Enable Duckies sound');
+  const bell = <button type="button" className={`islandBell ${dnd ? 'on' : ''}`} onClick={event => { event.stopPropagation(); toggleDnd(); }} aria-pressed={dnd} aria-label={dndLabel} title={dndLabel}>{dnd ? <BellOff size={13} aria-hidden="true" /> : <Bell size={13} aria-hidden="true" />}</button>;
+  const soundBtn = <button type="button" className={`islandBell ${settings.sound ? 'soundOn' : ''}`} onClick={event => { event.stopPropagation(); toggleSound(); }} aria-pressed={settings.sound} aria-label={soundLabel} title={soundLabel}>{settings.sound ? <Volume2 size={13} aria-hidden="true" /> : <VolumeX size={13} aria-hidden="true" />}</button>;
 
   const format = (value: number) => `${Math.floor(value / 60).toString().padStart(2, '0')}:${(value % 60).toString().padStart(2, '0')}`;
   const progress = 1 - seconds / focusSeconds;
 
-  const addWater = (amount: number) => setWater(value => {
-    const next = Math.min(10000, value + amount);
-    if (value < waterGoal && next >= waterGoal) notify({ title: id ? 'Target air tercapai' : 'Water goal reached', body: `${next} / ${waterGoal} ml`, tone: 'blue' });
-    return next;
-  });
+  const addWater = (amount: number) => {
+    const activeDate = waterDateRef.current || getActiveHuntDate();
+    if (activeDate !== waterDate) setWaterDate(activeDate);
+    setWater(value => {
+      const next = Math.min(10000, value + amount);
+      writeWaterForDate(activeDate, next, seconds);
+      if (value < waterGoal && next >= waterGoal) {
+        notify({ title: id ? 'Target air tercapai' : 'Water goal reached', body: `${next} / ${waterGoal} ml`, tone: 'blue' });
+      }
+      if (next >= waterGoal) {
+        void syncHuntPillar(activeDate, { water: 1 }, 'max');
+      }
+      return next;
+    });
+  };
+  const resetWater = () => {
+    const activeDate = waterDateRef.current || getActiveHuntDate();
+    const wasMet = water >= waterGoal;
+    setWater(0);
+    writeWaterForDate(activeDate, 0, seconds);
+    if (wasMet) void syncHuntPillar(activeDate, { water: 0 }, 'exact');
+  };
   const toggleTask = async (taskId: string, checked: boolean) => {
     if (await todoist.onToggle(taskId, checked) && checked) notify({ title: id ? 'Tugas selesai' : 'Task done', body: `${openTasks.length - 1} ${id ? 'tugas tersisa' : 'tasks left'}`, tone: 'amber' });
   };
@@ -614,11 +687,44 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
   const handleMediaControl = (action: 'playPause' | 'next' | 'previous') => {
     window.lifeOsDuckies?.mediaControl?.(action);
   };
+  const [seeking, setSeeking] = useState(false);
+  const handleMediaSeek = (targetSeconds: number) => {
+    const dur = media?.duration || 0;
+    if (dur <= 0 || !Number.isFinite(targetSeconds)) return;
+    const clamped = Math.max(0, Math.min(dur, targetSeconds));
+    mediaAnchor.current = {
+      pos: clamped,
+      time: performance.now(),
+      playing: media?.status === 'Playing',
+    };
+    setMediaPos(clamped);
+    window.lifeOsDuckies?.seekMedia?.(clamped);
+  };
+  const seekFromPointer = (clientX: number, rect: DOMRect) => {
+    const dur = media?.duration || 0;
+    if (dur <= 0 || rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    handleMediaSeek(ratio * dur);
+  };
+  const mediaPercent = media?.duration && media.duration > 0
+    ? Math.min(100, Math.max(0, ((mediaPos || media?.position || 0) / media.duration) * 100))
+    : 0;
   const tabs: [Tab, string, typeof CheckSquare][] = [
     ['tasks', 'Todoist', CheckSquare], ['timer', id ? 'Fokus' : 'Focus', Clock], ['water', id ? 'Air' : 'Water', Droplets], ['media', id ? 'Musik' : 'Music', Music], ['pet', 'Pet', Cat], ['shelf', 'Shelf', FolderDown],
   ];
 
-  return <main ref={islandRef} className={`island ${mode}`} style={{ width, height }} onMouseEnter={hoverIn} onMouseLeave={hoverOut}>
+  const islandElement = <main
+    ref={islandRef}
+    className={`island ${mode}`}
+    style={{ width, height }}
+    onMouseEnter={hoverIn}
+    onMouseLeave={hoverOut}
+    onKeyDown={event => {
+      if (event.key === 'Escape' && expanded && !adding && !editing) {
+        setExpanded(false);
+      }
+    }}
+  >
     {/* Volume OSD HUD (Image 61) */}
     <div className={`islandLayer islandVolume ${mode === 'volume' ? 'on' : ''}`} aria-hidden={mode !== 'volume'}>
       <button
@@ -680,17 +786,34 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
         />
       )}
       <header>
-        <strong className="islandBrand"><PixelDuck scene={pet} size={28} />Duckies</strong>
-        <nav aria-label={id ? 'Tab Duckies' : 'Duckies tabs'}>{tabs.map(([value, label, Icon]) => <button key={value} type="button" title={label} aria-label={label} aria-pressed={tab === value} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}><Icon size={14} aria-hidden="true" /></button>)}</nav>
+        <strong className="islandBrand"><PixelDuck scene={pet} size={24} />Duckies</strong>
+        <nav aria-label={id ? 'Tab Duckies' : 'Duckies tabs'}>
+          {tabs.map(([value, label, Icon]) => (
+            <button key={value} type="button" title={label} aria-label={label} aria-pressed={tab === value} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>
+              <Icon size={13} aria-hidden="true" />
+              {tab === value && <span>{label}</span>}
+            </button>
+          ))}
+        </nav>
         <span className="islandFlags" aria-label={id ? 'Status notifikasi dan suara' : 'Notification and sound status'}>
-          {bell}{settings.sound ? <Volume2 size={12} className="on" aria-hidden="true" /> : <VolumeX size={12} aria-hidden="true" />}
+          {bell}
+          {soundBtn}
+          <button
+            type="button"
+            className="islandBell"
+            onClick={event => { event.stopPropagation(); setExpanded(false); }}
+            aria-label={id ? 'Tutup Duckies' : 'Collapse Duckies'}
+            title={id ? 'Tutup Duckies' : 'Collapse Duckies'}
+          >
+            <ChevronUp size={13} aria-hidden="true" />
+          </button>
         </span>
       </header>
       <div className="islandBody">
         {tab === 'tasks' && <div className="macReminders">
           <div className="macRemindersHead">
             <span className="macRemindersDot" aria-hidden="true" />
-            <b>Inbox</b>
+            <b>{id ? 'Tugas' : 'Inbox'}</b>
             <span className="macRemindersCount">{openTasks.length}</span>
           </div>
           <ul className="macRemindersList">
@@ -727,7 +850,12 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
             </li>)}
             {openTasks.length > 5 && <li className="macRemindersMore">+{openTasks.length - 5} {id ? 'lainnya di Life OS' : 'more in Life OS'}</li>}
           </ul>
-          {!todoist.loading && !openTasks.length && <p className="macRemindersEmpty">{id ? 'Semua beres.' : 'All done.'}</p>}
+          {!todoist.loading && !openTasks.length && (
+            <div className="macRemindersEmptyState">
+              <CheckSquare size={18} aria-hidden="true" />
+              <p className="macRemindersEmpty">{id ? 'Semua tugas selesai. Tekan + untuk menambah.' : 'All caught up. Press + to add a task.'}</p>
+            </div>
+          )}
           {todoist.error && <p role="alert" className="macRemindersEmpty">{todoist.error}</p>}
           {/* Idle: just a round + in the corner. Click opens the quick-entry; Esc or Cancel folds it back. */}
           {!editing && !adding && <button type="button" className="macAddFab" onClick={() => setAdding(true)} aria-label={id ? 'Tambah pengingat' : 'Add reminder'} title={id ? 'Tambah pengingat' : 'Add reminder'}><Plus size={16} aria-hidden="true" /></button>}
@@ -750,7 +878,12 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
           </form>}
         </div>}
         {tab === 'timer' && <div className="islandSplit">
-          <div className="islandDial" style={{ ['--p' as string]: progress }}><strong>{format(seconds)}</strong></div>
+          <div className="islandDial" style={{ ['--p' as string]: progress }}>
+            <div className="islandDialInner">
+              <strong>{format(seconds)}</strong>
+              <span>{running ? (id ? 'Fokus' : 'Focusing') : seconds < focusSeconds ? (id ? 'Jeda' : 'Paused') : (id ? 'Siap' : 'Ready')}</span>
+            </div>
+          </div>
           <div className="islandControls">
             <div className="islandStepper" aria-label={id ? 'Durasi fokus' : 'Focus length'}>
               <button type="button" onClick={() => setFocus(focusMinutes - 5)} disabled={running || focusMinutes <= 1} aria-label={id ? 'Kurangi 5 menit' : 'Minus 5 minutes'}><Minus size={13} aria-hidden="true" /></button>
@@ -766,9 +899,13 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
         </div>}
         {tab === 'water' && <div className="islandSplit">
           <div className="islandWaterSummary">
+            <div className="islandWaterHead">
+              <span>{id ? 'Hidrasi' : 'Hydration'}{waterDate && waterDate !== localDate() ? ` · ${shortDate(waterDate)}` : ''}</span>
+              <span className="islandWaterPct">{Math.min(100, Math.round((water / waterGoal) * 100))}%</span>
+            </div>
             <strong>{water}<small> / {waterGoal} ml</small></strong>
             <div className="islandWater"><i style={{ width: `${Math.min(100, water / waterGoal * 100)}%` }} /></div>
-            <button type="button" className="islandLink" onClick={() => setWater(0)}><RotateCcw size={12} aria-hidden="true" />Reset</button>
+            <button type="button" className="islandLink" onClick={resetWater}><RotateCcw size={12} aria-hidden="true" />Reset</button>
           </div>
           <div className="islandControls">
             <div className="islandChips">{waterAmounts.map(item => <button key={item.ml} type="button" className="blue" onClick={() => addWater(item.ml)} title={id ? item.id : item.en}>+{item.ml}<small>{id ? item.id : item.en}</small></button>)}</div>
@@ -777,89 +914,127 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
           </div>
         </div>}
         {tab === 'media' && !showLyrics && (
-          <div className="islandMediaCard">
-            <div className="islandMediaArtWrap">
-              {currentThumbnail ? (
-                <img src={currentThumbnail} alt={media?.album || media?.title || 'Album Art'} className="islandMediaArt" />
-              ) : (
-                <div className="islandMediaArtPlaceholder">
-                  <PixelDuck scene="music" size={48} />
-                </div>
-              )}
+          !media?.title ? (
+            <div className="islandMediaIdle">
+              <div className="islandMediaIdleArt">
+                <PixelDuck scene="music" size={44} />
+              </div>
+              <div className="islandMediaIdleText">
+                <strong>{id ? 'Tidak ada media aktif' : 'No active media'}</strong>
+                <span>{id ? 'Putar lagu di Spotify, YouTube, atau pemutar media untuk kontrol instan & lirik.' : 'Play music on Spotify, YouTube, or any media app for live controls & lyrics.'}</span>
+              </div>
             </div>
-            <div className="islandMediaContent">
-              <div className="islandMediaHeaderRow">
-                <span className={`islandWaveform ${mediaPlaying ? 'playing' : ''}`} aria-label={mediaPlaying ? 'Audio playing' : 'Audio paused'}>
-                  <span /><span /><span /><span />
-                </span>
+          ) : (
+            <div className="islandMediaCard">
+              <div className="islandMediaArtWrap">
+                {currentThumbnail ? (
+                  <img src={currentThumbnail} alt={media?.album || media?.title || 'Album Art'} className="islandMediaArt" />
+                ) : (
+                  <div className="islandMediaArtPlaceholder">
+                    <PixelDuck scene="music" size={48} />
+                  </div>
+                )}
               </div>
-              <div className="islandMediaTrackInfo">
-                <strong className="islandMediaTitle" title={media?.title || (id ? 'Tidak ada musik diputar' : 'No music playing')}>
-                  <Marquee text={media?.title || (id ? 'Tidak ada musik' : 'No music playing')} />
-                </strong>
-                <span className="islandMediaArtist" title={media?.artist || ''}>
-                  {media?.artist || (id ? 'Buka Spotify, YouTube, atau pemutar media lainnya' : 'Open Spotify, YouTube, or any media player')}
-                </span>
-              </div>
-              <div className="islandMediaProgressWrap">
-                <div className="islandMediaProgressBar">
+              <div className="islandMediaContent">
+                <div className="islandMediaTrackInfo">
+                  <strong className="islandMediaTitle" title={media.title}>
+                    <Marquee text={media.title} />
+                  </strong>
+                  <span className="islandMediaArtist" title={media.artist || ''}>
+                    {media.artist || (id ? 'Artis tidak diketahui' : 'Unknown artist')}
+                  </span>
+                </div>
+                <div className="islandMediaProgressWrap">
                   <div
-                    className="islandMediaProgressFill"
-                    style={{
-                      width: `${media?.duration && media.duration > 0 ? Math.min(100, Math.max(0, ((mediaPos || media?.position || 0) / media.duration) * 100)) : 0}%`,
+                    className={`islandMediaSeekHit ${seeking ? 'seeking' : ''}`}
+                    role="slider"
+                    tabIndex={0}
+                    aria-label={id ? 'Posisi pemutaran' : 'Playback position'}
+                    aria-valuemin={0}
+                    aria-valuemax={Math.round(media?.duration || 0)}
+                    aria-valuenow={Math.round(mediaPos || media?.position || 0)}
+                    onPointerDown={e => {
+                      if (!media?.duration || media.duration <= 0) return;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setSeeking(true);
+                      seekFromPointer(e.clientX, e.currentTarget.getBoundingClientRect());
                     }}
-                  />
+                    onPointerMove={e => {
+                      if (!seeking) return;
+                      seekFromPointer(e.clientX, e.currentTarget.getBoundingClientRect());
+                    }}
+                    onPointerUp={e => {
+                      if (seeking) {
+                        setSeeking(false);
+                        try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+                      }
+                    }}
+                    onPointerCancel={() => setSeeking(false)}
+                    onKeyDown={e => {
+                      const cur = mediaPos || media?.position || 0;
+                      if (e.key === 'ArrowLeft') { e.preventDefault(); handleMediaSeek(cur - 5); }
+                      else if (e.key === 'ArrowRight') { e.preventDefault(); handleMediaSeek(cur + 5); }
+                    }}
+                  >
+                    <div className="islandMediaProgressBar">
+                      <div className="islandMediaProgressFill" style={{ width: `${mediaPercent}%` }} />
+                      {media?.duration && media.duration > 0 ? <span className="islandMediaProgressThumb" style={{ left: `${mediaPercent}%` }} /> : null}
+                    </div>
+                  </div>
+                  <div className="islandMediaTimes">
+                    <span>{formatMediaTime(mediaPos || media?.position || 0)}</span>
+                    <span>{formatRemainingTime(mediaPos || media?.position || 0, media?.duration || 0)}</span>
+                  </div>
                 </div>
-                <div className="islandMediaTimes">
-                  <span>{formatMediaTime(mediaPos || media?.position || 0)}</span>
-                  <span>{formatRemainingTime(mediaPos || media?.position || 0, media?.duration || 0)}</span>
-                </div>
-              </div>
-              <div className="islandMediaControls">
-                <div className="islandMediaDots" aria-hidden="true">
-                  <span className="active" /><span /><span />
-                </div>
-                <div className="islandMediaButtons">
+                <div className="islandMediaControls">
+                  <span className="islandMediaStatus">
+                    <span className={`islandWaveform mini ${mediaPlaying ? 'playing' : ''}`} aria-hidden="true">
+                      <span /><span /><span />
+                    </span>
+                    <span>{mediaPlaying ? (id ? 'Diputar' : 'Playing') : (id ? 'Jeda' : 'Paused')}</span>
+                  </span>
+                  <div className="islandMediaButtons">
+                    <button
+                      type="button"
+                      className="islandMediaBtn"
+                      onClick={() => handleMediaControl('previous')}
+                      aria-label={id ? 'Lagu sebelumnya' : 'Previous track'}
+                      title={id ? 'Lagu sebelumnya' : 'Previous track'}
+                    >
+                      <SkipBack size={15} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="islandMediaBtn playPause"
+                      onClick={() => handleMediaControl('playPause')}
+                      aria-label={mediaPlaying ? (id ? 'Jeda' : 'Pause') : (id ? 'Putar' : 'Play')}
+                      title={mediaPlaying ? (id ? 'Jeda' : 'Pause') : (id ? 'Putar' : 'Play')}
+                    >
+                      {mediaPlaying ? <Pause size={17} aria-hidden="true" /> : <Play size={17} aria-hidden="true" />}
+                    </button>
+                    <button
+                      type="button"
+                      className="islandMediaBtn"
+                      onClick={() => handleMediaControl('next')}
+                      aria-label={id ? 'Lagu berikutnya' : 'Next track'}
+                      title={id ? 'Lagu berikutnya' : 'Next track'}
+                    >
+                      <SkipForward size={15} aria-hidden="true" />
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    className="islandMediaBtn"
-                    onClick={() => handleMediaControl('previous')}
-                    aria-label={id ? 'Lagu sebelumnya' : 'Previous track'}
-                    title={id ? 'Lagu sebelumnya' : 'Previous track'}
+                    className={`islandMediaLyricsBtn ${showLyrics ? 'active' : ''}`}
+                    onClick={() => setShowLyrics(true)}
+                    aria-label={id ? 'Buka lirik' : 'Open lyrics'}
+                    title={id ? 'Buka lirik' : 'Open lyrics'}
                   >
-                    <SkipBack size={16} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="islandMediaBtn playPause"
-                    onClick={() => handleMediaControl('playPause')}
-                    aria-label={mediaPlaying ? (id ? 'Jeda' : 'Pause') : (id ? 'Putar' : 'Play')}
-                    title={mediaPlaying ? (id ? 'Jeda' : 'Pause') : (id ? 'Putar' : 'Play')}
-                  >
-                    {mediaPlaying ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
-                  </button>
-                  <button
-                    type="button"
-                    className="islandMediaBtn"
-                    onClick={() => handleMediaControl('next')}
-                    aria-label={id ? 'Lagu berikutnya' : 'Next track'}
-                    title={id ? 'Lagu berikutnya' : 'Next track'}
-                  >
-                    <SkipForward size={16} aria-hidden="true" />
+                    <MessageSquare size={13} aria-hidden="true" />
                   </button>
                 </div>
-                <button
-                  type="button"
-                  className="islandMediaLyricsBtn"
-                  onClick={() => setShowLyrics(true)}
-                  aria-label={id ? 'Buka lirik' : 'Open lyrics'}
-                  title={id ? 'Buka lirik' : 'Open lyrics'}
-                >
-                  <MessageSquare size={13} aria-hidden="true" />
-                </button>
               </div>
             </div>
-          </div>
+          )
         )}
         {tab === 'media' && showLyrics && (
           <div className="islandMediaLyricsView">
@@ -890,13 +1065,35 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
                 <span className="islandLyricsArtist" title={media?.artist}>{media?.artist || ''}</span>
               </div>
               <div className="islandLyricsProgressWrap">
-                <div className="islandMediaProgressBar mini">
-                  <div
-                    className="islandMediaProgressFill"
-                    style={{
-                      width: `${media?.duration && media.duration > 0 ? Math.min(100, Math.max(0, ((mediaPos || media?.position || 0) / media.duration) * 100)) : 0}%`,
-                    }}
-                  />
+                <div
+                  className={`islandMediaSeekHit mini ${seeking ? 'seeking' : ''}`}
+                  role="slider"
+                  tabIndex={0}
+                  aria-label={id ? 'Posisi pemutaran' : 'Playback position'}
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(media?.duration || 0)}
+                  aria-valuenow={Math.round(mediaPos || media?.position || 0)}
+                  onPointerDown={e => {
+                    if (!media?.duration || media.duration <= 0) return;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setSeeking(true);
+                    seekFromPointer(e.clientX, e.currentTarget.getBoundingClientRect());
+                  }}
+                  onPointerMove={e => {
+                    if (!seeking) return;
+                    seekFromPointer(e.clientX, e.currentTarget.getBoundingClientRect());
+                  }}
+                  onPointerUp={e => {
+                    if (seeking) {
+                      setSeeking(false);
+                      try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+                    }
+                  }}
+                  onPointerCancel={() => setSeeking(false)}
+                >
+                  <div className="islandMediaProgressBar mini">
+                    <div className="islandMediaProgressFill" style={{ width: `${mediaPercent}%` }} />
+                  </div>
                 </div>
                 <div className="islandMediaTimes mini">
                   <span>{formatMediaTime(mediaPos || media?.position || 0)}</span>
@@ -971,17 +1168,73 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
           </div>
         )}
         {tab === 'pet' && <div className="islandPet">
-          <PixelDuck scene={pet} size={84} />
+          <div className="islandPetStage">
+            <PixelDuck scene={pet} size={76} />
+            <span className="islandPetBadge">{petNames[pet][id ? 0 : 1]}</span>
+          </div>
           <div className="islandPetPicker">
-            <p className="islandMuted">{id ? 'Pilih model Duckies — dipakai juga di island.' : 'Pick a Duckies model — used on the island too.'}</p>
-            <div role="radiogroup" aria-label={id ? 'Model Duckies' : 'Duckies model'}>{duckScenes.map(scene => <button key={scene} type="button" role="radio" aria-checked={pet === scene} className={pet === scene ? 'active' : ''} onClick={() => choosePet(scene)} title={petNames[scene][id ? 0 : 1]}><PixelDuck scene={scene} size={28} /><span>{petNames[scene][id ? 0 : 1]}</span></button>)}</div>
+            <p className="islandMuted">{id ? 'Pilih suasana Duckies — tampil juga di pill.' : 'Pick a Duckies mood — shown on the pill too.'}</p>
+            <div role="radiogroup" aria-label={id ? 'Model Duckies' : 'Duckies model'}>{duckScenes.map(scene => <button key={scene} type="button" role="radio" aria-checked={pet === scene} className={pet === scene ? 'active' : ''} onClick={() => choosePet(scene)} title={petNames[scene][id ? 0 : 1]}><PixelDuck scene={scene} size={26} /><span>{petNames[scene][id ? 0 : 1]}</span></button>)}</div>
           </div>
         </div>}
-        {tab === 'shelf' && <div className={`islandShelf ${shelf.length ? 'filled' : ''}`} tabIndex={0} role="region" aria-label={id ? 'Shelf: tarik file atau tekan Ctrl+V' : 'Shelf: drop files or press Ctrl+V'} onClick={event => { event.currentTarget.focus(); void pasteFromClipboard(); }} onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v' && window.lifeOsDuckies?.readClipboard) { event.preventDefault(); void pasteFromClipboard(); } }} onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }} onDrop={event => { event.preventDefault(); addToShelf([...event.dataTransfer.files], event.dataTransfer.getData('text/plain')); }} onPaste={event => { event.preventDefault(); addToShelf([...event.clipboardData.files], event.clipboardData.getData('text/plain')); }}>
-          {shelf.length ? <ul>{shelf.map(item => <li key={item.id} draggable={true} onDragStart={event => { event.dataTransfer.setData('text/plain', item.text ?? item.url ?? item.name); event.dataTransfer.effectAllowed = 'copyMove'; }} onDragEnd={event => { if (event.dataTransfer.dropEffect === 'move') removeFromShelf(item); }} onClick={event => { event.stopPropagation(); void pasteFromClipboard(); }}>{item.url ? <img src={item.url} alt="" draggable={false} /> : item.text ? <FileText size={18} aria-hidden="true" /> : <FileText size={18} aria-hidden="true" />}<span><b>{item.name}</b><small>{item.detail}</small></span><button type="button" onClick={event => { event.stopPropagation(); removeFromShelf(item); }} aria-label={`${id ? 'Hapus' : 'Remove'} ${item.name}`}><X size={12} aria-hidden="true" /></button></li>)}</ul>
-            : <><FolderDown size={20} aria-hidden="true" /><span>{id ? 'Taruh file di sini, atau klik / Ctrl+V untuk tempel dari clipboard.' : 'Drop files here, or click / Ctrl+V to paste from clipboard.'}</span></>}
+        {tab === 'shelf' && <div className={`islandShelf ${shelf.length ? 'filled' : ''}`} tabIndex={0} role="region" aria-label={id ? 'Shelf: tarik file atau tekan Ctrl+V' : 'Shelf: drop files or press Ctrl+V'} onClick={event => { if (!shelf.length) { event.currentTarget.focus(); void pasteFromClipboard(); } }} onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v' && window.lifeOsDuckies?.readClipboard) { event.preventDefault(); void pasteFromClipboard(); } }} onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }} onDrop={event => { event.preventDefault(); addToShelf([...event.dataTransfer.files], event.dataTransfer.getData('text/plain')); }} onPaste={event => { event.preventDefault(); addToShelf([...event.clipboardData.files], event.clipboardData.getData('text/plain')); }}>
+          {shelf.length ? <>
+            <div className="islandShelfBar">
+              <span>{shelf.length} {id ? 'item tersimpan' : shelf.length === 1 ? 'item staged' : 'items staged'}</span>
+              <div className="islandShelfActions">
+                <button type="button" onClick={event => { event.stopPropagation(); void pasteFromClipboard(); }}><Copy size={11} aria-hidden="true" />{id ? 'Tempel' : 'Paste'}</button>
+                <button type="button" className="danger" onClick={event => { event.stopPropagation(); shelf.forEach(item => { if (item.url?.startsWith('blob:')) URL.revokeObjectURL(item.url); }); setShelf([]); }}><Trash2 size={11} aria-hidden="true" />{id ? 'Bersihkan' : 'Clear'}</button>
+              </div>
+            </div>
+            <ul>{shelf.map(item => <li key={item.id} draggable={true} onDragStart={event => { event.dataTransfer.setData('text/plain', item.text ?? item.url ?? item.name); event.dataTransfer.effectAllowed = 'copyMove'; }} onDragEnd={event => { if (event.dataTransfer.dropEffect === 'move') removeFromShelf(item); }} onClick={event => { event.stopPropagation(); if (item.text) { void navigator.clipboard?.writeText(item.text).then(() => { setCopiedShelfId(item.id); window.setTimeout(() => setCopiedShelfId(curr => (curr === item.id ? null : curr)), 1200); }).catch(() => {}); } }}>{item.url ? <img src={item.url} alt="" draggable={false} /> : <FileText size={18} aria-hidden="true" />}<span><b>{item.name}</b><small>{copiedShelfId === item.id ? (id ? 'Disalin!' : 'Copied!') : item.detail}</small></span><button type="button" onClick={event => { event.stopPropagation(); removeFromShelf(item); }} aria-label={`${id ? 'Hapus' : 'Remove'} ${item.name}`}><X size={12} aria-hidden="true" /></button></li>)}</ul>
+          </>
+            : <div className="islandShelfEmpty"><FolderDown size={22} aria-hidden="true" /><strong>{id ? 'Shelf Sementara' : 'Temporary Shelf'}</strong><span>{id ? 'Tarik file ke sini, atau klik / Ctrl+V untuk tempel dari clipboard.' : 'Drop files here, or click / Ctrl+V to paste from clipboard.'}</span></div>}
         </div>}
       </div>
     </section>
   </main>;
+
+  if (!isWebBrowser) return islandElement;
+
+  return (
+    <div className="duckiesWebShell">
+      <div className="duckiesWebIslandWrap">
+        <div className="duckiesWebIslandSlot">{islandElement}</div>
+        <span className="duckiesWebHint">
+          <Sparkles size={12} aria-hidden="true" />
+          {id ? 'Pratinjau Interaktif — arahkan kursor atau klik pill' : 'Interactive Preview — hover or click the pill'}
+        </span>
+      </div>
+      <section className="card duckiesWebCard" aria-labelledby="duckies-web-title">
+        <div className="duckiesWebBadge">
+          <PixelDuck scene={pet} size={36} />
+        </div>
+        <h1 id="duckies-web-title" style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>
+          {id ? 'Duckies — Floating Island Desktop' : 'Duckies — Desktop Floating Island'}
+        </h1>
+        <p className="muted" style={{ margin: 0, fontSize: '13px', lineHeight: 1.6 }}>
+          {id
+            ? 'Duckies adalah widget floating island khusus aplikasi desktop Life OS (Electron) untuk timer fokus, kontrol media, catatan cepat, dan pengingat minum air. Di browser web, Anda tetap dapat mencoba pratinjau interaktif island di atas.'
+            : 'Duckies is Life OS’s floating Dynamic Island widget designed for the Electron desktop app—housing your focus timer, media controls, quick reminders, and hydration tracker. You can test the interactive island preview above right here in the browser.'}
+        </p>
+        <div className="duckiesWebActions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            {expanded
+              ? (id ? 'Tutup Pratinjau Island' : 'Collapse Island Preview')
+              : (id ? 'Buka Pratinjau Island' : 'Expand Island Preview')}
+          </button>
+          <Link href="/" className="btn ghost">
+            {id ? 'Kembali ke Dasbor' : 'Back to Dashboard'}
+          </Link>
+          <Link href="/settings" className="btn ghost">
+            {id ? 'Pengaturan Duckies' : 'Duckies Settings'}
+          </Link>
+        </div>
+      </section>
+    </div>
+  );
 }

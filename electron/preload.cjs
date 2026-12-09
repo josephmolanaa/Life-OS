@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('lifeOsDuckies', {
   showNotification: input => ipcRenderer.send('lifeos:notify', { title: input.title, body: input.body || '', tone: input.tone }),
   getAudioMedia: () => ipcRenderer.invoke('lifeos:duckies-get-audio-media'),
   mediaControl: action => ipcRenderer.send('lifeos:duckies-media-control', action),
+  seekMedia: seconds => ipcRenderer.send('lifeos:duckies-media-seek', seconds),
   setVolume: level => ipcRenderer.send('lifeos:duckies-set-volume', level),
   onVolumeChange: listener => {
     const handler = (_event, data) => listener(data);

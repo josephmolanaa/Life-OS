@@ -286,6 +286,11 @@ ipcMain.on('lifeos:duckies-media-control', safeListener((event, action) => {
     try { duckiesAudioMediaProcess.stdin?.write(`${action}\r\n`); } catch {}
   }
 }));
+ipcMain.on('lifeos:duckies-media-seek', safeListener((event, seconds) => {
+  assertDuckiesWindow(event);
+  if (!duckiesAudioMediaProcess || typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return;
+  try { duckiesAudioMediaProcess.stdin?.write(`seek ${seconds.toFixed(2)}\r\n`); } catch {}
+}));
 ipcMain.on('lifeos:duckies-set-volume', safeListener((event, level) => {
   assertDuckiesWindow(event);
   if (!duckiesAudioMediaProcess || typeof level !== 'number' || isNaN(level)) return;
@@ -432,9 +437,52 @@ function createDuckiesWindow() {
   duckiesWindow.setAlwaysOnTop(true, 'floating');
   duckiesWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   duckiesWindow.on('closed', () => { duckiesWindow = undefined; stopWindowsNotifications(); stopDuckiesAudioMedia(); });
+  // Self-heal: a crashed renderer or failed load used to leave the island blank until Life OS restarted.
+  const contents = duckiesWindow.webContents;
+  contents.on?.('render-process-gone', () => recoverDuckies('renderer gone'));
+  contents.on?.('did-fail-load', (_event, code, _desc, _url, isMainFrame) => { if (isMainFrame && code !== -3) recoverDuckies(`load failed ${code}`); });
+  contents.on?.('unresponsive', () => recoverDuckies('unresponsive'));
   duckiesWindow.loadURL(`http://127.0.0.1:${port}/duckies`).catch(console.error);
   startWindowsNotifications();
   startDuckiesAudioMedia();
+  startDuckiesWatchdog();
+}
+let duckiesRecoverTimer;
+function recoverDuckies(reason) {
+  console.warn('[Duckies] recovering:', reason);
+  clearTimeout(duckiesRecoverTimer);
+  duckiesRecoverTimer = setTimeout(() => {
+    if (duckiesWindow && !duckiesWindow.isDestroyed()) { duckiesWindow.removeAllListeners?.('closed'); duckiesWindow.destroy?.(); }
+    duckiesWindow = undefined;
+    if (!quitting && readDuckiesSettings().enabled) createDuckiesWindow();
+  }, 1500);
+}
+// Re-center after monitor/resolution changes and re-assert topmost after sleep, lock or another app going topmost.
+function reassertDuckies() {
+  if (quitting || !readDuckiesSettings().enabled) return;
+  if (!duckiesWindow || duckiesWindow.isDestroyed()) { createDuckiesWindow(); return; }
+  // Move only when off-centre: re-setting bounds on a transparent window repaints it blank (blink).
+  const bounds = duckiesWindow.getBounds();
+  const screenWidth = require('electron').screen.getPrimaryDisplay().workAreaSize.width;
+  const x = Math.round((screenWidth - bounds.width) / 2);
+  if (bounds.x !== x || bounds.y !== 8) duckiesWindow.setBounds({ ...bounds, x, y: 8 });
+  duckiesWindow.setAlwaysOnTop(true, 'floating');
+  if (!duckiesWindow.isVisible?.()) duckiesWindow.showInactive?.();
+  duckiesWindow.moveTop?.();
+  // Liveness ping: Chromium only reports 'unresponsive' when input is queued, which the island rarely gets.
+  const contents = duckiesWindow.webContents;
+  if (!contents.executeJavaScript || contents.isLoading?.()) return;
+  const timer = setTimeout(() => recoverDuckies('ping timeout'), 8000);
+  contents.executeJavaScript('1', true).then(() => clearTimeout(timer), () => {});
+}
+let duckiesWatchdog;
+function startDuckiesWatchdog() {
+  if (duckiesWatchdog) return;
+  const { screen, powerMonitor } = require('electron');
+  for (const event of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on?.(event, () => setTimeout(reassertDuckies, 500));
+  for (const event of ['resume', 'unlock-screen']) powerMonitor?.on?.(event, () => setTimeout(reassertDuckies, 1500));
+  duckiesWatchdog = setInterval(reassertDuckies, 30000);
+  duckiesWatchdog.unref?.();
 }
 
 const port = Number(process.env.PORT || 63027);

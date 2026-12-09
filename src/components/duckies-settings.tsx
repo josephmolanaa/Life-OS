@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Search, X } from 'lucide-react';
+import { ChevronDown, Monitor, Search, Sparkles, X } from 'lucide-react';
 import { defaultDuckiesDisplay, duckiesDisplayKey, readDuckiesDisplay, type DuckiesDisplay } from '@/lib/duckies-display';
 
 // allowedApps absent = every app's notifications reach the island; a list = only those apps.
@@ -45,12 +45,15 @@ export function DuckiesSettings({ lang }: { lang: 'id' | 'en' }) {
     } finally { setBusy(false); }
   }
   const toggle = (key: 'enabled' | 'notifications' | 'sound' | 'hideWindowsBanners', label: string, hint: string) => (
-    <label className="duckiesToggle">
+    <label className="settingRow duckiesToggleRow">
+      <span className="duckiesToggleText">
+        <b>{label}</b>
+        <small>{hint}</small>
+      </span>
       <span className="toggle">
         <input type="checkbox" checked={Boolean(settings[key])} disabled={busy || !desktop} onChange={event => void update({ [key]: event.target.checked })} />
         <span className="slider" aria-hidden="true"></span>
       </span>
-      <span><b>{label}</b><small>{hint}</small></span>
     </label>
   );
   const allowed = settings.allowedApps;
@@ -68,12 +71,29 @@ export function DuckiesSettings({ lang }: { lang: 'id' | 'en' }) {
   const summary = !allowed ? (id ? 'Semua aplikasi' : 'All apps') : `${allowed.length} ${id ? 'aplikasi dipilih' : 'apps selected'}`;
   const filterDisabled = busy || !desktop || !settings.notifications;
 
-  return <details className="card duckiesSettings collapsibleCard" open>
+  const statusText = !desktop ? (id ? 'Khusus desktop' : 'Desktop only') : settings.enabled ? (id ? 'Aktif' : 'Active') : (id ? 'Nonaktif' : 'Inactive');
+
+  return <details id="duckies" className="card settingsCard duckiesSettings collapsibleCard" open>
     <summary className="settingsSectionHeader">
-      <div><span className="pill">Duckies</span><h2>Floating widget</h2><p className="muted noMargin">{desktop ? (id ? 'Widget desktop di atas layar.' : 'Desktop overlay above your screen.') : (id ? 'Aktifkan dari aplikasi desktop.' : 'Enable it from the desktop app.')}</p></div>
-      <span className="collapseToggle"><ChevronDown size={18} className="collapseChevron" aria-hidden="true" /></span>
+      <div className="settingsHeaderLead">
+        <span className="settingsIconBadge"><Sparkles size={18} aria-hidden="true" /></span>
+        <div>
+          <h2>Duckies · Floating widget</h2>
+          <p className="muted noMargin">{desktop ? (id ? 'Widget floating island di atas layar desktop.' : 'Floating Dynamic Island overlay above your desktop.') : (id ? 'Tersedia & dikontrol penuh melalui aplikasi desktop Life OS.' : 'Available and controlled from the Life OS Desktop app.')}</p>
+        </div>
+      </div>
+      <span className="collapseToggle">
+        <span className={`settingsStatusPill ${desktop && settings.enabled ? 'active' : ''}`}>{statusText}</span>
+        <ChevronDown size={18} className="collapseChevron" aria-hidden="true" />
+      </span>
     </summary>
     <div className="settingsStack">
+      {!desktop && (
+        <div className="settingsCallout" role="note">
+          <Monitor size={15} aria-hidden="true" />
+          <span>{id ? 'Kontrol widget desktop dinonaktifkan di browser web. Buka aplikasi desktop Life OS untuk mengaktifkan Duckies.' : 'Desktop overlay toggles are disabled in web browsers. Open the Life OS Desktop app to enable Duckies.'}</span>
+        </div>
+      )}
       {toggle('enabled', id ? 'Aktifkan Duckies' : 'Enable Duckies', id ? 'Tampilkan widget floating saat desktop dibuka.' : 'Show the floating widget when desktop starts.')}
       {toggle('notifications', id ? 'Notifikasi Duckies' : 'Duckies notifications', id ? 'Island membesar sebentar saat fokus selesai, tugas beres, atau target air tercapai.' : 'The island expands briefly when focus ends, a task is done, or the water goal is hit.')}
       <div className="duckiesAppFilter">
@@ -94,15 +114,32 @@ export function DuckiesSettings({ lang }: { lang: 'id' | 'en' }) {
       </div>
       {settings.notifications && desktop && toggle('hideWindowsBanners', id ? 'Sembunyikan pop-up Windows untuk aplikasi di atas' : 'Hide Windows banners for selected apps', id ? 'Matikan banner pop-up di pojok layar Windows agar notifikasi hanya muncul di Duckies.' : 'Suppress native Windows corner banners so notifications appear exclusively in Duckies.')}
       {toggle('sound', id ? 'Suara Duckies' : 'Duckies sound', id ? 'Bunyi chime pendek bersama notifikasi Duckies.' : 'Play a short chime with Duckies alerts.')}
-      <fieldset className="duckiesDisplay">
-        <legend><b>{id ? 'Tampilan tengah island' : 'Island center display'}</b><small>{id ? 'Yang tampil di tengah saat Duckies idle.' : 'What shows in the middle while Duckies is idle.'}</small></legend>
-        <div className="duckiesDisplayOptions" role="radiogroup">
-          {(['clock', 'countdown'] as const).map(mode => <label key={mode}><input type="radio" name="duckies-display" checked={display.mode === mode} onChange={() => saveDisplay({ mode })} />{mode === 'clock' ? (id ? 'Jam desktop' : 'Desktop clock') : 'Countdown'}</label>)}
+      <div className="settingRow duckiesDisplayRow">
+        <div className="duckiesDisplayMeta">
+          <b>{id ? 'Tampilan tengah island' : 'Island center display'}</b>
+          <small>{id ? 'Yang tampil di tengah saat Duckies dalam mode ringkas.' : 'What shows in the middle while Duckies is compact.'}</small>
+          {display.mode === 'countdown' && (
+            <label className="duckiesDisplayTarget">
+              <span>{id ? 'Hitung mundur ke' : 'Count down to'}</span>
+              <input className="input" type="datetime-local" value={display.target} onChange={event => { if (event.target.value) saveDisplay({ target: event.target.value }); }} />
+            </label>
+          )}
         </div>
-        {display.mode === 'countdown' && <label className="duckiesDisplayTarget">{id ? 'Hitung mundur ke' : 'Count down to'}
-          <input type="datetime-local" value={display.target} onChange={event => { if (event.target.value) saveDisplay({ target: event.target.value }); }} />
-        </label>}
-      </fieldset>
+        <div className="segmentedControl" role="radiogroup" aria-label={id ? 'Tampilan tengah island' : 'Island center display'}>
+          {(['clock', 'countdown'] as const).map(mode => (
+            <button
+              key={mode}
+              type="button"
+              role="radio"
+              aria-checked={display.mode === mode}
+              className={`segmentedBtn ${display.mode === mode ? 'active' : ''}`}
+              onClick={() => saveDisplay({ mode })}
+            >
+              {mode === 'clock' ? (id ? 'Jam desktop' : 'Desktop clock') : 'Countdown'}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   </details>;
 }
@@ -121,6 +158,7 @@ declare global {
       onSettings?: (listener: (settings: Settings) => void) => () => void;
       getAudioMedia?: () => Promise<{ volume: { level: number; muted: boolean } | null; media: any | null }>;
       mediaControl?: (action: 'playPause' | 'next' | 'previous') => void;
+      seekMedia?: (seconds: number) => void;
       setVolume?: (level: number) => void;
       onVolumeChange?: (listener: (data: { type: 'volume'; level: number; muted: boolean; initial?: boolean }) => void) => () => void;
       onMediaChange?: (listener: (data: any) => void) => () => void;
