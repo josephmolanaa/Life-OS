@@ -1,8 +1,17 @@
 ﻿"use client";
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Shell } from '@/components/finance/layout';
 import type { CareerSkill, SkillHoursSummary, CareerBranch } from '@/lib/career-types';
+import {
+  isAiPhaseSlug,
+  type AiCurriculumPayload,
+  type CurriculumLesson,
+  type CurriculumPhase,
+  type LessonLogSummary,
+} from '@/lib/ai-curriculum';
+import { CareerAiCurriculum, type SkillWithHours } from '@/components/career-ai-curriculum';
 import {
   Briefcase,
   TrendingUp,
@@ -23,25 +32,27 @@ import { ContentSkeleton } from '@/components/app-loading';
 import { getLang, type Lang } from '@/lib/i18n';
 import { localDate } from '@/lib/todoist';
 
-const BRANCH_META: Record<CareerBranch, { label: string; color: string; bg: string; icon: typeof Briefcase }> = {
-  ai_engineer: { label: 'AI Engineer', color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.1)', icon: Briefcase },
+const SECONDARY_BRANCH_META: Record<Exclude<CareerBranch, 'ai_engineer'>, { label: string; color: string; bg: string; icon: typeof Briefcase }> = {
   economics: { label: 'Economics', color: '#10b981', bg: 'rgba(16, 185, 129, 0.1)', icon: TrendingUp },
   soft_skills: { label: 'Soft Skills', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.1)', icon: Users },
 };
 
-const BRANCHES: CareerBranch[] = ['ai_engineer', 'economics', 'soft_skills'];
-
-type SkillWithHours = CareerSkill & Partial<SkillHoursSummary>;
+const SECONDARY_BRANCHES: Array<Exclude<CareerBranch, 'ai_engineer'>> = ['economics', 'soft_skills'];
 
 type ActiveFocusSession = {
   skillSlug: string;
   skillName: string;
+  lessonId?: string;
+  lessonTitle?: string;
   startTime: number;
 };
 
 type QuickLogModalState = {
   skillSlug: string;
   skillName: string;
+  lessonId?: string;
+  lessonTitle?: string;
+  suggestedMinutes?: number;
 } | null;
 
 const FOCUS_STORAGE_KEY = 'lifeos-career-focus-session';
@@ -58,14 +69,18 @@ export default function CareerPage() {
   const id = lang === 'id';
   const [skills, setSkills] = useState<SkillWithHours[]>([]);
   const [summary, setSummary] = useState<SkillHoursSummary[]>([]);
+  const [lessonLogs, setLessonLogs] = useState<Record<string, LessonLogSummary>>({});
+  const [curriculum, setCurriculum] = useState<AiCurriculumPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [syncingCurriculum, setSyncingCurriculum] = useState(false);
   const [error, setError] = useState('');
+  const autoSyncedRef = useRef(false);
 
   // Focus Session State
   const [focusSession, setFocusSession] = useState<ActiveFocusSession | null>(null);
   const [focusElapsed, setFocusElapsed] = useState(0);
-  const [selectedFocusSlug, setSelectedFocusSlug] = useState('api_development');
+  const [selectedFocusSlug, setSelectedFocusSlug] = useState('ai_phase_00');
   const [savingFocus, setSavingFocus] = useState(false);
 
   // Quick Log Modal State
@@ -77,24 +92,83 @@ export default function CareerPage() {
   const [submittingLog, setSubmittingLog] = useState(false);
   const [logFeedback, setLogFeedback] = useState<string | null>(null);
 
-  const loadAll = useCallback(() => fetch('/api/career/skills', { cache: 'no-store' })
-    .then(async skillsRes => {
+  useEffect(() => {
+    if (!quickLogTarget) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setQuickLogTarget(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [quickLogTarget]);
+
+  const showToast = useCallback((msg: string) => {
+    setLogFeedback(msg);
+    setTimeout(() => setLogFeedback(current => (current === msg ? null : current)), 4200);
+  }, []);
+
+  const loadAll = useCallback(async (refreshCurriculum = false) => {
+    try {
+      const [skillsRes, currRes] = await Promise.all([
+        fetch('/api/career/skills', { cache: 'no-store' }),
+        fetch(`/api/career/curriculum${refreshCurriculum ? '?refresh=1' : ''}`, { cache: 'no-store' }),
+      ]);
       if (!skillsRes.ok) throw new Error('Could not load career skills');
       const skillsData: CareerSkill[] = await skillsRes.json();
       if (!Array.isArray(skillsData)) throw new Error('Invalid career response');
+
+      let currPayload: AiCurriculumPayload | null = null;
+      if (currRes.ok) {
+        currPayload = (await currRes.json()) as AiCurriculumPayload;
+        setCurriculum(currPayload);
+      }
+
+      // Auto-sync the 20 AI Engineering phases once if user already has career skills
+      // but hasn't synced the AI Engineering from Scratch phases yet.
+      const hasAiPhases = skillsData.some(s => s.branch === 'ai_engineer' && isAiPhaseSlug(s.slug));
+      let effectiveSkills = skillsData;
+      if (!hasAiPhases && skillsData.length > 0 && currPayload && !autoSyncedRef.current) {
+        autoSyncedRef.current = true;
+        const syncRes = await fetch('/api/career/curriculum', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh: false }),
+        });
+        if (syncRes.ok) {
+          const refreshedSkillsRes = await fetch('/api/career/skills', { cache: 'no-store' });
+          if (refreshedSkillsRes.ok) {
+            effectiveSkills = await refreshedSkillsRes.json();
+          }
+        }
+      }
+
       let hoursSummary: SkillHoursSummary[] = [];
-      if (skillsData.length > 0) {
+      let nextLessonLogs: Record<string, LessonLogSummary> = {};
+      if (effectiveSkills.length > 0) {
         const hoursRes = await fetch('/api/career/hours', { cache: 'no-store' });
         if (!hoursRes.ok) throw new Error('Could not load career hours');
-        const hoursData: { summary?: SkillHoursSummary[] } = await hoursRes.json();
+        const hoursData: {
+          summary?: SkillHoursSummary[];
+          lessonLogs?: Record<string, LessonLogSummary>;
+        } = await hoursRes.json();
         hoursSummary = hoursData.summary || [];
+        nextLessonLogs = hoursData.lessonLogs || {};
       }
-      setSkills(skillsData.map(skill => ({ ...skill, ...hoursSummary.find(summary => summary.skillSlug === skill.slug) })));
+
+      const merged = effectiveSkills.map(skill => ({
+        ...skill,
+        ...hoursSummary.find(item => item.skillSlug === skill.slug),
+      }));
+      setSkills(merged);
       setSummary(hoursSummary);
+      setLessonLogs(nextLessonLogs);
+      if (merged.length > 0) {
+        setSelectedFocusSlug(prev => (merged.some(s => s.slug === prev) ? prev : merged[0].slug));
+      }
       setError('');
-    })
-    .catch(err => setError(err instanceof Error ? err.message : (id ? 'Gagal memuat data karier' : 'Failed to load career data')))
-    .finally(() => setLoading(false)), [id]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : (id ? 'Gagal memuat data karier' : 'Failed to load career data'));
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
 
   useEffect(() => {
     getLang().then(setLang);
@@ -137,6 +211,21 @@ export default function CareerPage() {
     localStorage.setItem(FOCUS_STORAGE_KEY, JSON.stringify(session));
   };
 
+  const startLessonFocusSession = (phase: CurriculumPhase, lesson: CurriculumLesson) => {
+    const session: ActiveFocusSession = {
+      skillSlug: phase.skillSlug,
+      skillName: phase.skillName,
+      lessonId: lesson.id,
+      lessonTitle: lesson.title,
+      startTime: Date.now(),
+    };
+    setFocusSession(session);
+    setFocusElapsed(0);
+    setSelectedFocusSlug(phase.skillSlug);
+    localStorage.setItem(FOCUS_STORAGE_KEY, JSON.stringify(session));
+    showToast(id ? `Sesi fokus dimulai: ${lesson.title}` : `Focus session started: ${lesson.title}`);
+  };
+
   const stopAndSaveFocusSession = async () => {
     if (!focusSession) return;
     setSavingFocus(true);
@@ -147,17 +236,21 @@ export default function CareerPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           skillSlug: focusSession.skillSlug,
+          lessonId: focusSession.lessonId,
+          lessonTitle: focusSession.lessonTitle,
           durationMinutes,
           source: 'focus',
-          notes: `Focus session (${durationMinutes}m)`,
+          notes: focusSession.lessonTitle
+            ? `Focus session (${durationMinutes}m)`
+            : `Focus session (${durationMinutes}m)`,
         }),
       });
       if (!res.ok) throw new Error(id ? 'Gagal simpan sesi fokus' : 'Failed to save focus session');
+      const label = focusSession.lessonTitle || focusSession.skillName;
       localStorage.removeItem(FOCUS_STORAGE_KEY);
       setFocusSession(null);
       setFocusElapsed(0);
-      setLogFeedback(id ? `+${(durationMinutes / 60).toFixed(1)}j dicatat ke ${focusSession.skillName}` : `+${(durationMinutes / 60).toFixed(1)}h logged to ${focusSession.skillName}`);
-      setTimeout(() => setLogFeedback(null), 4000);
+      showToast(id ? `+${(durationMinutes / 60).toFixed(1)}j dicatat ke ${label}` : `+${(durationMinutes / 60).toFixed(1)}h logged to ${label}`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : (id ? 'Gagal simpan sesi fokus' : 'Failed to save focus session'));
@@ -172,9 +265,12 @@ export default function CareerPage() {
     setFocusElapsed(0);
   };
 
-  const openQuickLog = (skillSlug: string, skillName: string) => {
-    setQuickLogTarget({ skillSlug, skillName });
-    setLogPresetMinutes(60);
+  const openQuickLog = (target: NonNullable<QuickLogModalState>) => {
+    setQuickLogTarget(target);
+    const defaultMins = target.suggestedMinutes && target.suggestedMinutes >= 15 && target.suggestedMinutes <= 240
+      ? target.suggestedMinutes
+      : 60;
+    setLogPresetMinutes(defaultMins);
     setCustomMinutesInput('');
     setLogNotes('');
     setLogDate(localDate());
@@ -192,6 +288,8 @@ export default function CareerPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           skillSlug: quickLogTarget.skillSlug,
+          lessonId: quickLogTarget.lessonId,
+          lessonTitle: quickLogTarget.lessonTitle,
           durationMinutes: minutes,
           source: 'manual',
           notes: logNotes.trim(),
@@ -199,14 +297,52 @@ export default function CareerPage() {
         }),
       });
       if (!res.ok) throw new Error(id ? 'Gagal mencatat jam belajar' : 'Failed to log study hours');
+      const label = quickLogTarget.lessonTitle || quickLogTarget.skillName;
       setQuickLogTarget(null);
-      setLogFeedback(id ? `+${(minutes / 60).toFixed(1)}j log manual tersimpan ke ${quickLogTarget.skillName}` : `+${(minutes / 60).toFixed(1)}h manual log saved to ${quickLogTarget.skillName}`);
-      setTimeout(() => setLogFeedback(null), 4000);
+      showToast(
+        id
+          ? `+${minutes < 60 ? `${minutes}m` : `${(minutes / 60).toFixed(1)}j`} log tersimpan ke ${label}`
+          : `+${minutes < 60 ? `${minutes}m` : `${(minutes / 60).toFixed(1)}h`} logged to ${label}`,
+      );
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : (id ? 'Gagal simpan jam belajar' : 'Failed to save study hours'));
     } finally {
       setSubmittingLog(false);
+    }
+  };
+
+  const deleteLogEntry = async (logId: string) => {
+    const res = await fetch(`/api/career/log?id=${encodeURIComponent(logId)}`, { method: 'DELETE' });
+    if (!res.ok) {
+      setError(id ? 'Gagal menghapus log belajar' : 'Failed to delete study log');
+      return;
+    }
+    showToast(id ? 'Log belajar dihapus.' : 'Study log removed.');
+    await loadAll();
+  };
+
+  const syncAiCurriculum = async () => {
+    setSyncingCurriculum(true);
+    setError('');
+    try {
+      const res = await fetch('/api/career/curriculum', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh: true }),
+      });
+      if (!res.ok) throw new Error(id ? 'Sinkronisasi repositori gagal' : 'Repository sync failed');
+      const data = await res.json();
+      await loadAll(true);
+      showToast(
+        id
+          ? `Sinkron: ${data.syncedPhases} fase (${data.curriculum?.lessonCount ?? 542} materi) terhubung.`
+          : `Synced ${data.syncedPhases} phases (${data.curriculum?.lessonCount ?? 542} lessons) from AI Engineering repo.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : (id ? 'Gagal menyinkronkan kurikulum AI' : 'Failed to sync AI curriculum'));
+    } finally {
+      setSyncingCurriculum(false);
     }
   };
 
@@ -224,16 +360,20 @@ export default function CareerPage() {
     }
   };
 
-  const skillsByBranch = BRANCHES.reduce<Record<CareerBranch, SkillWithHours[]>>((acc, branch) => {
+  const skillsBySecondaryBranch = SECONDARY_BRANCHES.reduce<Record<Exclude<CareerBranch, 'ai_engineer'>, SkillWithHours[]>>((acc, branch) => {
     acc[branch] = skills.filter((s) => s.branch === branch);
     return acc;
-  }, { ai_engineer: [], economics: [], soft_skills: [] });
+  }, { economics: [], soft_skills: [] });
 
   const totalTodayHours = summary.reduce((sum, s) => sum + (s.todayHours || 0), 0);
   const totalWeekHours = summary.reduce((sum, s) => sum + (s.thisWeekHours || 0), 0);
   const totalLoggedHours = summary.reduce((sum, s) => sum + (s.loggedHours || 0), 0);
   const totalTargetHours = skills.reduce((sum, s) => sum + s.target_hours, 0);
   const overallProgress = totalTargetHours > 0 ? Math.round((totalLoggedHours / totalTargetHours) * 100) : 0;
+
+  const quickPresets = quickLogTarget?.suggestedMinutes && ![30, 60, 120].includes(quickLogTarget.suggestedMinutes)
+    ? [quickLogTarget.suggestedMinutes, 30, 60, 120].sort((a, b) => a - b)
+    : [30, 60, 120];
 
   return (
     <Shell title={id ? 'Karier' : 'Career'} quickFab={false}>
@@ -248,24 +388,24 @@ export default function CareerPage() {
                 AI Engineer + Investor
               </h1>
               <p className="muted" style={{ margin: 0 }}>
-                {id ? 'Pantau perkembangan skill di jalur AI, Ekonomi, dan Soft Skills.' : 'Track skill growth across AI, Economics, and Soft Skills branches.'}
+                {id ? 'Pantau progres kurikulum AI Engineering from Scratch, Ekonomi, dan Soft Skills.' : 'Track progress across AI Engineering from Scratch, Economics, and Soft Skills.'}
               </p>
             </div>
-            <button className="btn ghost" type="button" onClick={() => { setLoading(true); void loadAll(); }} disabled={loading} style={{ gap: '6px' }}>
+            <button className="btn ghost" type="button" onClick={() => { setLoading(true); void loadAll(true); }} disabled={loading} style={{ gap: '6px' }}>
               <RefreshCw size={14} /> {id ? 'Muat Ulang' : 'Refresh'}
             </button>
           </div>
         </header>
 
         {logFeedback && (
-          <div className="card" style={{ padding: '12px 18px', borderColor: '#10b981', background: 'rgba(16, 185, 129, 0.08)', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div className="card" role="status" style={{ padding: '12px 18px', borderColor: '#10b981', background: 'rgba(16, 185, 129, 0.08)', display: 'flex', alignItems: 'center', gap: '10px' }}>
             <Check size={16} color="#10b981" />
             <span style={{ fontSize: '13px', fontWeight: 600, color: '#10b981' }}>{logFeedback}</span>
           </div>
         )}
 
         {error && (
-          <div className="card" style={{ padding: '16px', borderColor: '#ef4444' }}>
+          <div className="card" role="alert" style={{ padding: '16px', borderColor: '#ef4444' }}>
             <p style={{ margin: 0, color: '#ef4444' }}>{error}</p>
           </div>
         )}
@@ -274,10 +414,10 @@ export default function CareerPage() {
           <div className="card" style={{ padding: '32px', display: 'grid', gap: '12px', textAlign: 'center' }}>
             <h2 style={{ margin: 0, fontSize: '18px' }}>{id ? 'Belum ada skill terdaftar' : 'No skills registered yet'}</h2>
             <p className="muted" style={{ margin: 0 }}>
-              {id ? 'Isi skill bawaan untuk mulai mencatat progres.' : 'Seed default skills to start tracking.'}
+              {id ? 'Isi kurikulum AI Engineering (20 fase) dan skill karier bawaan untuk mulai mencatat progres.' : 'Seed the 20-phase AI Engineering curriculum and default career skills to start tracking.'}
             </p>
             <button className="btn" type="button" onClick={seedSkills} disabled={seeding} style={{ justifySelf: 'center' }}>
-              {seeding ? (id ? 'Mengisi...' : 'Seeding...') : (id ? 'Isi Skill Default' : 'Seed Default Skills')}
+              {seeding ? (id ? 'Mengisi...' : 'Seeding...') : (id ? 'Isi Kurikulum & Skill Default' : 'Seed Curriculum & Skills')}
             </button>
           </div>
         )}
@@ -351,8 +491,10 @@ export default function CareerPage() {
                     </h2>
                     <p className="muted" style={{ margin: '2px 0 0', fontSize: '12px' }}>
                       {focusSession
-                        ? (id ? `Waktu belajar otomatis dialokasikan ke skill ${focusSession.skillName}` : `Study time is automatically logged to ${focusSession.skillName}`)
-                        : (id ? 'Belajar jurnal, riset video, atau membaca paper tanpa bergantung pada judul window ActivityWatch.' : 'Track paper reading, video research, or courses independently of ActivityWatch window titles.')}
+                        ? (focusSession.lessonTitle
+                          ? (id ? `Sedang belajar materi: ${focusSession.lessonTitle} (${focusSession.skillName})` : `Studying lesson: ${focusSession.lessonTitle} (${focusSession.skillName})`)
+                          : (id ? `Waktu belajar otomatis dialokasikan ke ${focusSession.skillName}` : `Study time is automatically logged to ${focusSession.skillName}`))
+                        : (id ? 'Pilih fase/skill di bawah, atau klik tombol "Focus" langsung di materi AI Engineering mana pun.' : 'Choose a phase/skill below, or click "Focus" directly on any AI Engineering lesson.')}
                     </p>
                   </div>
                 </div>
@@ -375,11 +517,11 @@ export default function CareerPage() {
                       value={selectedFocusSlug}
                       onChange={(e) => setSelectedFocusSlug(e.target.value)}
                       style={{ width: '100%', fontSize: '13px' }}
-                      aria-label={id ? 'Pilih skill untuk sesi fokus' : 'Select skill for focus session'}
+                      aria-label={id ? 'Pilih skill atau fase untuk sesi fokus' : 'Select skill or phase for focus session'}
                     >
                       {skills.map((s) => (
                         <option key={s.slug} value={s.slug}>
-                          {s.name} ({s.branch})
+                          {s.name} ({s.branch === 'ai_engineer' ? 'AI Engineer' : s.branch === 'economics' ? 'Economics' : 'Soft Skills'})
                         </option>
                       ))}
                     </select>
@@ -417,12 +559,37 @@ export default function CareerPage() {
               )}
             </section>
 
-            {/* Desktop: 3 Columns, Mobile: 1 Column */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '16px', alignItems: 'start' }}>
-              {BRANCHES.map((branch) => {
-                const meta = BRANCH_META[branch];
+            {/* Primary Pillar: AI Engineer — AI Engineering from Scratch (20 Phases · 542 Lessons) */}
+            <CareerAiCurriculum
+              lang={lang}
+              curriculum={curriculum}
+              skills={skills}
+              lessonLogs={lessonLogs}
+              syncing={syncingCurriculum}
+              activeFocusLessonId={focusSession?.lessonId}
+              onSyncRepo={syncAiCurriculum}
+              onLogPhase={(phase) => openQuickLog({
+                skillSlug: phase.skillSlug,
+                skillName: phase.skillName,
+              })}
+              onLogLesson={(phase, lesson) => openQuickLog({
+                skillSlug: phase.skillSlug,
+                skillName: phase.skillName,
+                lessonId: lesson.id,
+                lessonTitle: `${lesson.number}. ${lesson.title}`,
+                suggestedMinutes: lesson.estimatedMinutes,
+              })}
+              onLogLegacySkill={(slug, name) => openQuickLog({ skillSlug: slug, skillName: name })}
+              onStartLessonFocus={startLessonFocusSession}
+              onDeleteLog={deleteLogEntry}
+            />
+
+            {/* Secondary Branches: Economics & Soft Skills (2 Balanced Columns) */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: '16px', alignItems: 'start' }}>
+              {SECONDARY_BRANCHES.map((branch) => {
+                const meta = SECONDARY_BRANCH_META[branch];
                 const Icon = meta.icon;
-                const branchSkills = skillsByBranch[branch];
+                const branchSkills = skillsBySecondaryBranch[branch];
                 if (branchSkills.length === 0) return null;
 
                 return (
@@ -457,7 +624,7 @@ export default function CareerPage() {
                                 <button
                                   type="button"
                                   className="btn ghost"
-                                  onClick={() => openQuickLog(skill.slug, skill.name)}
+                                  onClick={() => openQuickLog({ skillSlug: skill.slug, skillName: skill.name })}
                                   style={{ fontSize: '11px', padding: '2px 8px', height: 'auto', minHeight: '22px', border: '1px solid var(--border2, #262522)', borderRadius: '4px' }}
                                   title={id ? `Catat jam belajar manual untuk ${skill.name}` : `Log manual study hours for ${skill.name}`}
                                 >
@@ -494,8 +661,8 @@ export default function CareerPage() {
               <div style={{ fontSize: '12px' }}>
                 <strong>{id ? 'Pelacakan Data Aktif:' : 'Active Data Tracking:'}</strong>{' '}
                 {id
-                  ? <>Jam dihitung gabungan dari <strong>Focus Session</strong> + <strong>Manual Log</strong> + <strong>ActivityWatch</strong> + <strong>Habits (Todos)</strong>.</>
-                  : <>Hours combine <strong>Focus Sessions</strong> + <strong>Manual Logs</strong> + <strong>ActivityWatch</strong> + <strong>Habits (Todos)</strong>.</>}
+                  ? <>Jam dihitung gabungan dari <strong>Log Materi AI</strong> + <strong>Focus Session</strong> + <strong>Manual Log</strong> + <strong>ActivityWatch</strong> + <strong>Habits</strong>.</>
+                  : <>Hours combine <strong>AI Lesson Logs</strong> + <strong>Focus Sessions</strong> + <strong>Manual Logs</strong> + <strong>ActivityWatch</strong> + <strong>Habits</strong>.</>}
               </div>
             </div>
           </>
@@ -506,27 +673,18 @@ export default function CareerPage() {
         )}
       </div>
 
-      {/* Quick Log Manual Modal */}
-      {quickLogTarget && (
+      {/* Quick Log Manual Modal (portaled to body so fixed centering ignores ancestor transforms) */}
+      {quickLogTarget && typeof document !== 'undefined' && createPortal(
         <div
           role="dialog"
           aria-modal="true"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 100,
-            display: 'grid',
-            placeItems: 'center',
-            padding: '20px',
-            backgroundColor: 'rgba(0, 0, 0, 0.65)',
-            backdropFilter: 'blur(4px)',
-          }}
+          className="careerModalBackdrop"
           onClick={() => setQuickLogTarget(null)}
         >
           <div
             className="card"
             style={{
-              width: 'min(94vw, 440px)',
+              width: 'min(94vw, 460px)',
               padding: '24px',
               borderRadius: '16px',
               border: '1px solid var(--border)',
@@ -537,10 +695,16 @@ export default function CareerPage() {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border2)', paddingBottom: '12px' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600 }}>{id ? 'Catat Jam Belajar' : 'Log Study Hours'}</h3>
-                <p className="muted" style={{ margin: '4px 0 0', fontSize: '12px' }}>{quickLogTarget.skillName}</p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border2)', paddingBottom: '12px', gap: '12px' }}>
+              <div style={{ minWidth: 0 }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600 }}>
+                  {quickLogTarget.lessonTitle
+                    ? (id ? 'Catat Log Materi' : 'Log Lesson Study')
+                    : (id ? 'Catat Jam Belajar' : 'Log Study Hours')}
+                </h3>
+                <p className="muted" style={{ margin: '4px 0 0', fontSize: '12px' }}>
+                  {quickLogTarget.lessonTitle ? `${quickLogTarget.skillName} → ${quickLogTarget.lessonTitle}` : quickLogTarget.skillName}
+                </p>
               </div>
               <button
                 type="button"
@@ -558,8 +722,8 @@ export default function CareerPage() {
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '8px' }}>
                 {id ? 'Pilih Durasi' : 'Select Duration'}
               </label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-                {[30, 60, 120].map((mins) => (
+              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${quickPresets.length}, 1fr)`, gap: '8px' }}>
+                {quickPresets.map((mins) => (
                   <button
                     key={mins}
                     type="button"
@@ -570,7 +734,7 @@ export default function CareerPage() {
                       setCustomMinutesInput('');
                     }}
                   >
-                    +{mins >= 60 ? `${mins / 60}h` : `${mins}m`}
+                    +{mins >= 60 && mins % 60 === 0 ? `${mins / 60}h` : `${mins}m`}
                   </button>
                 ))}
               </div>
@@ -596,15 +760,15 @@ export default function CareerPage() {
             {/* Notes */}
             <div>
               <label htmlFor="logNotesInput" style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
-                {id ? 'Catatan (Opsional)' : 'Notes (Optional)'}
+                {id ? 'Catatan Belajar (Opsional)' : 'Study Notes (Optional)'}
               </label>
               <input
                 id="logNotesInput"
                 type="text"
-                placeholder={id ? 'Misal: Baca dokumentasi, riset paper, video' : 'e.g. Docs, paper research, tutorial'}
+                placeholder={id ? 'Misal: Selesai praktik code, pahami gradient descent, lulus quiz' : 'e.g. Completed code lab, gradient descent notes, passed quiz'}
                 value={logNotes}
                 onChange={(e) => setLogNotes(e.target.value)}
-                maxLength={100}
+                maxLength={180}
                 style={{ width: '100%', padding: '8px 12px', fontSize: '13px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '6px', color: 'inherit' }}
               />
             </div>
@@ -638,13 +802,14 @@ export default function CareerPage() {
                 className="btn"
                 onClick={submitQuickLog}
                 disabled={submittingLog}
-                style={{ minWidth: '90px' }}
+                style={{ minWidth: '100px' }}
               >
                 {submittingLog ? (id ? 'Menyimpan...' : 'Saving...') : (id ? 'Simpan Log' : 'Save Log')}
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </Shell>
   );

@@ -1,18 +1,9 @@
 ﻿import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import type { CareerBranch } from '@/lib/career-types';
+import { loadAiCurriculum } from '@/lib/ai-curriculum-server';
 
-const DEFAULT_SKILLS: Array<{ name: string; slug: string; branch: CareerBranch; target_hours: number }> = [
-  // AI Engineer
-  { name: 'Python', slug: 'python', branch: 'ai_engineer', target_hours: 200 },
-  { name: 'Machine Learning Fundamentals', slug: 'machine_learning', branch: 'ai_engineer', target_hours: 250 },
-  { name: 'Deep Learning & Neural Networks', slug: 'deep_learning', branch: 'ai_engineer', target_hours: 300 },
-  { name: 'NLP & Transformers', slug: 'nlp', branch: 'ai_engineer', target_hours: 200 },
-  { name: 'MLOps & Production', slug: 'mlops', branch: 'ai_engineer', target_hours: 150 },
-  { name: 'API Development (FastAPI)', slug: 'api_development', branch: 'ai_engineer', target_hours: 100 },
-  { name: 'Database (SQL + NoSQL)', slug: 'database', branch: 'ai_engineer', target_hours: 80 },
-  { name: 'Git & Version Control', slug: 'git_version_control', branch: 'ai_engineer', target_hours: 60 },
-  { name: 'Cloud Basics (AWS/GCP/Azure)', slug: 'cloud_basics', branch: 'ai_engineer', target_hours: 120 },
+const NON_AI_DEFAULT_SKILLS: Array<{ name: string; slug: string; branch: CareerBranch; target_hours: number }> = [
   // Economics
   { name: 'Fundamental Analysis', slug: 'fundamental_analysis', branch: 'economics', target_hours: 200 },
   { name: 'Technical Analysis', slug: 'technical_analysis', branch: 'economics', target_hours: 200 },
@@ -38,7 +29,7 @@ export async function GET() {
       .select('*')
       .eq('user_id', user.id)
       .order('branch', { ascending: true })
-      .order('name', { ascending: true });
+      .order('slug', { ascending: true });
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json(data || []);
@@ -54,7 +45,15 @@ export async function POST() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const rows = DEFAULT_SKILLS.map((skill) => ({
+    const curriculum = loadAiCurriculum(false);
+    const aiSkills = curriculum.phases.map(phase => ({
+      name: phase.skillName,
+      slug: phase.skillSlug,
+      branch: 'ai_engineer' as const,
+      target_hours: phase.targetHours,
+    }));
+
+    const rows = [...aiSkills, ...NON_AI_DEFAULT_SKILLS].map((skill) => ({
       user_id: user.id,
       ...skill,
       status: 'want_to_learn',

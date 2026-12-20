@@ -258,7 +258,6 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
     window.addEventListener('storage', onStorage);
     window.addEventListener(HUNT_STORAGE_EVENT, syncWaterState);
     const clockTimer = window.setInterval(() => {
-      setNow(new Date());
       if (getActiveHuntDate() !== waterDateRef.current) syncWaterState();
     }, 5000);
     const offSettings = window.lifeOsDuckies?.onSettings?.(setSettings);
@@ -336,6 +335,14 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
       offMedia?.();
     };
   }, []);
+
+  const showCountdownSeconds = display.mode === 'countdown' && display.units.includes('seconds');
+  useEffect(() => {
+    setNow(new Date());
+    const intervalMs = showCountdownSeconds ? 1000 : 5000;
+    const ticker = window.setInterval(() => setNow(new Date()), intervalMs);
+    return () => window.clearInterval(ticker);
+  }, [showCountdownSeconds]);
 
   // Smooth playback clock: advance from the latest anchor
   useEffect(() => {
@@ -574,7 +581,7 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
   const [compactSize, setCompactSize] = useState<[number, number]>([160, 36]);
   const [toastSize, setToastSize] = useState<[number, number]>([300, 64]);
   const compactKind = timerActive ? 'live' : ((tab === 'media' || showLyrics) && (mediaPlaying || (showLyrics && !!media?.title)) ? 'media' : 'idle');
-  const center = display.mode === 'clock' ? now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : formatCountdown(new Date(display.target), now);
+  const center = display.mode === 'clock' ? now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : formatCountdown(new Date(display.target), now, display.units);
   // Re-bind on compactKind / lyric update: idle and split/live are different nodes, and lyrics dynamic width updates pill shape smoothly.
   useLayoutEffect(() => {
     const watch = (node: HTMLElement | null, set: (size: [number, number]) => void) => {

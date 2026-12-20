@@ -1,8 +1,16 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Monitor, Search, Sparkles, X } from 'lucide-react';
-import { defaultDuckiesDisplay, duckiesDisplayKey, readDuckiesDisplay, type DuckiesDisplay } from '@/lib/duckies-display';
+import { Check, ChevronDown, Monitor, Search, Sparkles, X } from 'lucide-react';
+import {
+  countdownUnitOrder,
+  defaultDuckiesDisplay,
+  duckiesDisplayKey,
+  formatCountdown,
+  readDuckiesDisplay,
+  type CountdownUnit,
+  type DuckiesDisplay,
+} from '@/lib/duckies-display';
 
 // allowedApps absent = every app's notifications reach the island; a list = only those apps.
 type Settings = { enabled: boolean; notifications: boolean; sound: boolean; allowedApps?: string[]; hideWindowsBanners?: boolean };
@@ -15,6 +23,7 @@ export function DuckiesSettings({ lang }: { lang: 'id' | 'en' }) {
   const [desktop, setDesktop] = useState(false);
   const [busy, setBusy] = useState(false);
   const [display, setDisplay] = useState<DuckiesDisplay>(defaultDuckiesDisplay);
+  const [previewNow, setPreviewNow] = useState<Date | null>(null);
   const [knownApps, setKnownApps] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const picker = useRef<HTMLDetailsElement>(null);
@@ -23,6 +32,21 @@ export function DuckiesSettings({ lang }: { lang: 'id' | 'en' }) {
     setDisplay(next);
     localStorage.setItem(duckiesDisplayKey, JSON.stringify(next));
   };
+  const toggleCountdownUnit = (unit: CountdownUnit) => {
+    const has = display.units.includes(unit);
+    if (has && display.units.length <= 1) return;
+    const nextUnits = countdownUnitOrder.filter(item =>
+      item === unit ? !has : display.units.includes(item),
+    );
+    saveDisplay({ units: nextUnits });
+  };
+  useEffect(() => {
+    if (display.mode !== 'countdown') return;
+    setPreviewNow(new Date());
+    const intervalMs = display.units.includes('seconds') ? 1000 : 15000;
+    const timer = window.setInterval(() => setPreviewNow(new Date()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [display.mode, display.units]);
   useEffect(() => {
     setDisplay(readDuckiesDisplay(localStorage.getItem(duckiesDisplayKey)));
     const bridge = window.lifeOsDuckies;
@@ -72,6 +96,10 @@ export function DuckiesSettings({ lang }: { lang: 'id' | 'en' }) {
   const filterDisabled = busy || !desktop || !settings.notifications;
 
   const statusText = !desktop ? (id ? 'Khusus desktop' : 'Desktop only') : settings.enabled ? (id ? 'Aktif' : 'Active') : (id ? 'Nonaktif' : 'Inactive');
+  const unitLabels: Record<CountdownUnit, string> = id
+    ? { years: 'Tahun', months: 'Bulan', days: 'Hari', hours: 'Jam', minutes: 'Menit', seconds: 'Detik' }
+    : { years: 'Years', months: 'Months', days: 'Days', hours: 'Hours', minutes: 'Minutes', seconds: 'Seconds' };
+  const countdownPreview = previewNow ? formatCountdown(new Date(display.target), previewNow, display.units) : '';
 
   return <details id="duckies" className="card settingsCard duckiesSettings collapsibleCard" open>
     <summary className="settingsSectionHeader">
@@ -115,30 +143,71 @@ export function DuckiesSettings({ lang }: { lang: 'id' | 'en' }) {
       {settings.notifications && desktop && toggle('hideWindowsBanners', id ? 'Sembunyikan pop-up Windows untuk aplikasi di atas' : 'Hide Windows banners for selected apps', id ? 'Matikan banner pop-up di pojok layar Windows agar notifikasi hanya muncul di Duckies.' : 'Suppress native Windows corner banners so notifications appear exclusively in Duckies.')}
       {toggle('sound', id ? 'Suara Duckies' : 'Duckies sound', id ? 'Bunyi chime pendek bersama notifikasi Duckies.' : 'Play a short chime with Duckies alerts.')}
       <div className="settingRow duckiesDisplayRow">
-        <div className="duckiesDisplayMeta">
-          <b>{id ? 'Tampilan tengah island' : 'Island center display'}</b>
-          <small>{id ? 'Yang tampil di tengah saat Duckies dalam mode ringkas.' : 'What shows in the middle while Duckies is compact.'}</small>
-          {display.mode === 'countdown' && (
-            <label className="duckiesDisplayTarget">
-              <span>{id ? 'Hitung mundur ke' : 'Count down to'}</span>
-              <input className="input" type="datetime-local" value={display.target} onChange={event => { if (event.target.value) saveDisplay({ target: event.target.value }); }} />
-            </label>
-          )}
+        <div className="duckiesDisplayHead">
+          <div className="duckiesDisplayMeta">
+            <b>{id ? 'Tampilan tengah island' : 'Island center display'}</b>
+            <small>{id ? 'Yang tampil di tengah saat Duckies dalam mode ringkas.' : 'What shows in the middle while Duckies is compact.'}</small>
+          </div>
+          <div className="segmentedControl" role="radiogroup" aria-label={id ? 'Tampilan tengah island' : 'Island center display'}>
+            {(['clock', 'countdown'] as const).map(mode => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={display.mode === mode}
+                className={`segmentedBtn ${display.mode === mode ? 'active' : ''}`}
+                onClick={() => saveDisplay({ mode })}
+              >
+                {mode === 'clock' ? (id ? 'Jam desktop' : 'Desktop clock') : 'Countdown'}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="segmentedControl" role="radiogroup" aria-label={id ? 'Tampilan tengah island' : 'Island center display'}>
-          {(['clock', 'countdown'] as const).map(mode => (
-            <button
-              key={mode}
-              type="button"
-              role="radio"
-              aria-checked={display.mode === mode}
-              className={`segmentedBtn ${display.mode === mode ? 'active' : ''}`}
-              onClick={() => saveDisplay({ mode })}
-            >
-              {mode === 'clock' ? (id ? 'Jam desktop' : 'Desktop clock') : 'Countdown'}
-            </button>
-          ))}
-        </div>
+        {display.mode === 'countdown' && (
+          <div className="duckiesCountdownPanel">
+            <div className="duckiesCountdownTop">
+              <label className="duckiesDisplayTarget">
+                <span>{id ? 'Hitung mundur ke' : 'Count down to'}</span>
+                <input className="input" type="datetime-local" value={display.target} onChange={event => { if (event.target.value) saveDisplay({ target: event.target.value }); }} />
+              </label>
+              {countdownPreview && (
+                <div className="duckiesCountdownPreviewWrap">
+                  <span>{id ? 'Pratinjau island' : 'Island preview'}</span>
+                  <div className="duckiesCountdownPreview" aria-live="off">
+                    <span className="duckiesPreviewDot" aria-hidden="true" />
+                    <span className="mono">{countdownPreview}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="duckiesUnitsSection">
+              <div className="duckiesUnitsHeader">
+                <span>{id ? 'Unit yang ditampilkan' : 'Display units'}</span>
+                <small>{id ? 'Pilih minimal 1 unit · unit yang dimatikan digabung otomatis ke unit di bawahnya.' : 'Choose at least 1 unit · hidden units automatically roll into smaller active ones.'}</small>
+              </div>
+              <div className="duckiesUnitChips" role="group" aria-label={id ? 'Unit hitung mundur' : 'Countdown display units'}>
+                {countdownUnitOrder.map(unit => {
+                  const active = display.units.includes(unit);
+                  const locked = active && display.units.length <= 1;
+                  return (
+                    <button
+                      key={unit}
+                      type="button"
+                      className={`duckiesUnitChip ${active ? 'active' : ''}`}
+                      aria-pressed={active}
+                      disabled={locked}
+                      title={locked ? (id ? 'Minimal 1 unit harus aktif' : 'Keep at least 1 unit active') : undefined}
+                      onClick={() => toggleCountdownUnit(unit)}
+                    >
+                      {active && <Check size={12} aria-hidden="true" />}
+                      <span>{unitLabels[unit]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   </details>;

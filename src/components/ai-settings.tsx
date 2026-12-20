@@ -198,30 +198,32 @@ function AiProviderForm({ lang }: { lang: 'en' | 'id' }) {
         <ChevronDown size={18} className="collapseChevron" aria-hidden="true" />
       </span>
     </summary>
-    <form className="aiDirectForm" onSubmit={handleSave}>
-      <div className="settingsField">
-        <span>Provider</span>
-        <div className="providerPicker">
-          {providerEntries.map(([providerId, item]) => <button type="button" key={providerId} aria-pressed={provider === providerId} className={`providerCard ${provider === providerId ? 'selected' : ''}`} onClick={() => changeProvider(providerId)}><strong>{item.label}</strong><small>{providerId === 'openai' ? (id ? 'Default OpenAI' : 'OpenAI default') : providerId === 'anthropic' ? 'Claude' : providerId === 'hermes' ? 'Nous Hermes / Local Agent' : 'OpenAI-compatible'}</small></button>)}
+    <div className="settingsStack aiConnectionBody">
+      <form className="aiDirectForm" onSubmit={handleSave}>
+        <div className="settingsField">
+          <span>Provider</span>
+          <div className="providerPicker">
+            {providerEntries.map(([providerId, item]) => <button type="button" key={providerId} aria-pressed={provider === providerId} className={`providerCard ${provider === providerId ? 'selected' : ''}`} onClick={() => changeProvider(providerId)}><strong>{item.label}</strong><small>{providerId === 'openai' ? (id ? 'Default OpenAI' : 'OpenAI default') : providerId === 'anthropic' ? 'Claude' : providerId === 'hermes' ? 'Nous Hermes / Local Agent' : 'OpenAI-compatible'}</small></button>)}
+          </div>
         </div>
-      </div>
-      <div className="aiDirectGrid">
-        <label className="settingsField" htmlFor="ai-base-url"><span>API base URL</span><input id="ai-base-url" className="input" type="url" value={baseUrl} readOnly={provider !== '9router' && provider !== 'custom' && provider !== 'hermes'} onChange={(event) => { setBaseUrl(event.target.value); setKey(''); }} placeholder={provider === 'hermes' ? 'http://localhost:11434/v1' : 'https://api.example.com/v1'} maxLength={500} required /></label>
-        <label className="settingsField" htmlFor="ai-model"><span>Model ID</span><input id="ai-model" className="input" list="ai-model-options" value={model} onChange={(event) => setModel(event.target.value)} placeholder={provider === 'hermes' ? 'hermes-3-llama-3.1-8b' : (id ? 'Model ID dari provider' : 'Model ID from provider')} maxLength={120} required /><datalist id="ai-model-options">{models.map((item) => <option key={item} value={item} />)}</datalist></label>
-        <label className="settingsField aiKeyField" htmlFor="ai-api-key"><span>API key</span><input id="ai-api-key" className="input" type="password" autoComplete="new-password" value={key} onChange={(event) => setKey(event.target.value)} placeholder={hasKey ? (id ? 'Tersimpan, isi untuk mengganti' : 'Saved, enter to replace') : (provider === 'hermes' ? (id ? 'Opsional untuk lokal (mis. ollama)' : 'Optional for local (e.g. ollama)') : 'sk-…')} maxLength={512} /></label>
-      </div>
-      {provider === 'hermes' && models.length === 0 && <div className="modelsList" aria-label="Hermes presets" style={{ marginTop: '8px' }}>
-        <span className="muted" style={{ fontSize: '11px', alignSelf: 'center' }}>Preset:</span>
-        {['hermes-3-llama-3.1-8b', 'nous-hermes-2-mixtral', 'hermes-3-llama-3.1-70b'].map(preset => <button type="button" key={preset} className="modelTag" onClick={() => setModel(preset)}>{preset}</button>)}
-      </div>}
-      {models.length > 0 && <div className="modelsList" aria-label={id ? 'Model tersedia' : 'Available models'}>{models.slice(0, 10).map(m => <button type="button" key={m} className="modelTag" onClick={() => setModel(m)}>{m}</button>)}</div>}
-      <div className="aiWizardActions">
-        <button type="button" className="btn ghost" disabled={!ready || isChecking} onClick={() => void checkConnection()}>{isChecking ? (id ? 'Mengecek…' : 'Checking…') : (id ? 'Tes koneksi' : 'Test connection')}</button>
-        <button className="btn" disabled={!ready || isSaving}>{isSaving ? (id ? 'Menyimpan…' : 'Saving…') : (id ? 'Simpan koneksi' : 'Save connection')}</button>
-        {hasKey && <button type="button" className="btn ghost" onClick={() => { clearKey(); setKey(''); setNotice(id ? 'API key dihapus.' : 'API key removed.'); }}>{id ? 'Hapus key' : 'Clear key'}</button>}
-      </div>
-      {notice && <p className="aiWizardNotice" role="status" aria-live="polite">{notice}</p>}
-    </form>
-    <p className="aiSecurityNote"><ShieldCheck size={16} aria-hidden="true" />{id ? 'Key dienkripsi di desktop, hanya di memori browser, diteruskan melalui server ke provider; tidak disimpan di database aplikasi.' : 'Keys are encrypted on desktop, memory-only in browsers, relayed through the server to your provider, and not stored in the app database.'}</p>
+        <div className="aiDirectGrid">
+          <label className="settingsField" htmlFor="ai-base-url"><span>API base URL</span><input id="ai-base-url" className="input" type="url" value={baseUrl} readOnly={provider !== '9router' && provider !== 'custom' && provider !== 'hermes'} onChange={(event) => { setBaseUrl(event.target.value); setKey(''); }} placeholder={provider === 'hermes' ? 'http://localhost:11434/v1' : 'https://api.example.com/v1'} maxLength={500} required /></label>
+          <label className="settingsField" htmlFor="ai-model"><span>Model ID</span><input id="ai-model" className="input" list="ai-model-options" value={model} onChange={(event) => setModel(event.target.value)} placeholder={provider === 'hermes' ? 'hermes-3-llama-3.1-8b' : (id ? 'Model ID dari provider' : 'Model ID from provider')} maxLength={120} required /><datalist id="ai-model-options">{models.map((item) => <option key={item} value={item} />)}</datalist></label>
+          <label className="settingsField aiKeyField" htmlFor="ai-api-key"><span>API key</span><input id="ai-api-key" className="input" type="password" autoComplete="new-password" value={key} onChange={(event) => setKey(event.target.value)} placeholder={hasKey ? (id ? 'Tersimpan, isi untuk mengganti' : 'Saved, enter to replace') : (provider === 'hermes' ? (id ? 'Opsional untuk lokal (mis. ollama)' : 'Optional for local (e.g. ollama)') : 'sk-…')} maxLength={512} /></label>
+        </div>
+        {provider === 'hermes' && models.length === 0 && <div className="modelsList" aria-label="Hermes presets" style={{ marginTop: '8px' }}>
+          <span className="muted" style={{ fontSize: '11px', alignSelf: 'center' }}>Preset:</span>
+          {['hermes-3-llama-3.1-8b', 'nous-hermes-2-mixtral', 'hermes-3-llama-3.1-70b'].map(preset => <button type="button" key={preset} className="modelTag" onClick={() => setModel(preset)}>{preset}</button>)}
+        </div>}
+        {models.length > 0 && <div className="modelsList" aria-label={id ? 'Model tersedia' : 'Available models'}>{models.slice(0, 10).map(m => <button type="button" key={m} className="modelTag" onClick={() => setModel(m)}>{m}</button>)}</div>}
+        <div className="aiWizardActions">
+          <button type="button" className="btn ghost" disabled={!ready || isChecking} onClick={() => void checkConnection()}>{isChecking ? (id ? 'Mengecek…' : 'Checking…') : (id ? 'Tes koneksi' : 'Test connection')}</button>
+          <button className="btn" disabled={!ready || isSaving}>{isSaving ? (id ? 'Menyimpan…' : 'Saving…') : (id ? 'Simpan koneksi' : 'Save connection')}</button>
+          {hasKey && <button type="button" className="btn ghost" onClick={() => { clearKey(); setKey(''); setNotice(id ? 'API key dihapus.' : 'API key removed.'); }}>{id ? 'Hapus key' : 'Clear key'}</button>}
+        </div>
+        {notice && <p className="aiWizardNotice" role="status" aria-live="polite">{notice}</p>}
+      </form>
+      <p className="aiSecurityNote"><ShieldCheck size={16} aria-hidden="true" />{id ? 'Key dienkripsi di desktop, hanya di memori browser, diteruskan melalui server ke provider; tidak disimpan di database aplikasi.' : 'Keys are encrypted on desktop, memory-only in browsers, relayed through the server to your provider, and not stored in the app database.'}</p>
+    </div>
   </details>;
 }

@@ -1,69 +1,75 @@
 ﻿import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CareerSkill, SkillHoursSummary } from './career-types';
+import {
+  cleanLogNotesFromWindow,
+  extractLessonIdFromWindow,
+  type CareerLogEntry,
+  type LessonLogSummary,
+} from './ai-curriculum';
 
-const SKILL_APP_MAPPING: Record<string, string> = {
-  'vscode': 'python',
-  'visual studio code': 'python',
-  'pytorch': 'deep_learning',
-  'tensorflow': 'deep_learning',
-  'jupyter': 'machine_learning',
-  'cursor': 'ai_engineering',
-  'github': 'git_version_control',
-  'fastapi': 'api_development',
-  'uvicorn': 'api_development',
-  'pydantic': 'api_development',
-  'starlette': 'api_development',
-  'swagger': 'api_development',
-  'postman': 'api_development',
-  'insomnia': 'api_development',
-  'rest api': 'api_development',
-  'openapi': 'api_development',
-  'api development': 'api_development',
-  'docker': 'mlops',
-  'kubernetes': 'mlops',
-  'huggingface': 'nlp',
-  'langchain': 'ai_engineering',
-  'llamaindex': 'ai_engineering',
-  'ollama': 'ai_engineering',
-  'anthropic': 'ai_engineering',
-  'openai': 'ai_engineering',
-  'postgresql': 'database',
-  'postgres': 'database',
-  'mysql': 'database',
-  'sqlite': 'database',
-  'mongodb': 'database',
-  'redis': 'database',
-  'aws': 'cloud_basics',
-  'gcp': 'cloud_basics',
-  'azure': 'cloud_basics',
-  'notion': 'documentation',
-  'tradingview': 'technical_analysis',
-  'bloomberg': 'fundamental_analysis',
-  'coinmarketcap': 'crypto_specific',
-  'coingecko': 'crypto_specific',
-  'excel': 'portfolio_management',
-  'google sheets': 'portfolio_management',
-  'obsidian': 'documentation',
-  'slack': 'communication',
-  'discord': 'communication',
-  'zoom': 'communication',
+const SKILL_APP_MAPPING: Record<string, string[]> = {
+  'vscode': ['python', 'ai_phase_00'],
+  'visual studio code': ['python', 'ai_phase_00'],
+  'pytorch': ['deep_learning', 'ai_phase_03'],
+  'tensorflow': ['deep_learning', 'ai_phase_03'],
+  'jupyter': ['machine_learning', 'ai_phase_02'],
+  'cursor': ['ai_phase_14', 'ai_phase_11'],
+  'github': ['git_version_control', 'ai_phase_00'],
+  'fastapi': ['api_development', 'ai_phase_17'],
+  'uvicorn': ['api_development', 'ai_phase_17'],
+  'pydantic': ['api_development', 'ai_phase_13'],
+  'starlette': ['api_development', 'ai_phase_17'],
+  'swagger': ['api_development', 'ai_phase_17'],
+  'postman': ['api_development', 'ai_phase_17'],
+  'insomnia': ['api_development', 'ai_phase_17'],
+  'rest api': ['api_development', 'ai_phase_17'],
+  'openapi': ['api_development', 'ai_phase_13'],
+  'api development': ['api_development', 'ai_phase_17'],
+  'docker': ['mlops', 'ai_phase_00', 'ai_phase_17'],
+  'kubernetes': ['mlops', 'ai_phase_17'],
+  'huggingface': ['nlp', 'ai_phase_05'],
+  'langchain': ['ai_phase_14', 'ai_phase_11'],
+  'llamaindex': ['ai_phase_11'],
+  'ollama': ['ai_phase_11'],
+  'anthropic': ['ai_phase_14', 'ai_phase_11'],
+  'openai': ['ai_phase_11'],
+  'postgresql': ['database', 'ai_phase_17'],
+  'postgres': ['database', 'ai_phase_17'],
+  'mysql': ['database', 'ai_phase_17'],
+  'sqlite': ['database', 'ai_phase_00'],
+  'mongodb': ['database', 'ai_phase_17'],
+  'redis': ['database', 'ai_phase_17'],
+  'aws': ['cloud_basics', 'ai_phase_17'],
+  'gcp': ['cloud_basics', 'ai_phase_17'],
+  'azure': ['cloud_basics', 'ai_phase_17'],
+  'notion': ['documentation'],
+  'tradingview': ['technical_analysis'],
+  'bloomberg': ['fundamental_analysis'],
+  'coinmarketcap': ['crypto_specific'],
+  'coingecko': ['crypto_specific'],
+  'excel': ['portfolio_management'],
+  'google sheets': ['portfolio_management'],
+  'obsidian': ['documentation'],
+  'slack': ['communication'],
+  'discord': ['communication'],
+  'zoom': ['communication'],
 };
 
-const SKILL_TODO_MAPPING: Record<string, string> = {
-  'belajar ai': 'machine_learning',
-  'belajar python': 'python',
-  'fastapi': 'api_development',
-  'api development': 'api_development',
-  'backend api': 'api_development',
-  'endpoint': 'api_development',
-  'rest api': 'api_development',
-  'pytorch': 'deep_learning',
-  'tensorflow': 'deep_learning',
-  'github streak': 'git_version_control',
-  'push github': 'git_version_control',
-  'baca buku': 'self_directed_learning',
-  'journal': 'documentation',
-  'reflection': 'documentation',
+const SKILL_TODO_MAPPING: Record<string, string[]> = {
+  'belajar ai': ['ai_phase_02', 'machine_learning'],
+  'belajar python': ['ai_phase_00', 'python'],
+  'fastapi': ['api_development', 'ai_phase_17'],
+  'api development': ['api_development', 'ai_phase_17'],
+  'backend api': ['api_development', 'ai_phase_17'],
+  'endpoint': ['api_development', 'ai_phase_17'],
+  'rest api': ['api_development', 'ai_phase_17'],
+  'pytorch': ['ai_phase_03', 'deep_learning'],
+  'tensorflow': ['ai_phase_03', 'deep_learning'],
+  'github streak': ['ai_phase_00', 'git_version_control'],
+  'push github': ['ai_phase_00', 'git_version_control'],
+  'baca buku': ['self_directed_learning'],
+  'journal': ['documentation'],
+  'reflection': ['documentation'],
 };
 
 function normalizeAppName(app: string): string {
@@ -72,6 +78,14 @@ function normalizeAppName(app: string): string {
 
 function normalizeWindowTitle(title: string): string {
   return title.toLowerCase();
+}
+
+function pickCandidateSlug(candidates: string[], validSlugs?: Set<string>): string | null {
+  if (!validSlugs || validSlugs.size === 0) return candidates[0] ?? null;
+  for (const slug of candidates) {
+    if (validSlugs.has(slug)) return slug;
+  }
+  return null;
 }
 
 function getSkillSlugFromApp(app: string, window: string, validSlugs?: Set<string>): string | null {
@@ -86,11 +100,17 @@ function getSkillSlugFromApp(app: string, window: string, validSlugs?: Set<strin
     }
   }
 
-  for (const [key, slug] of Object.entries(SKILL_APP_MAPPING)) {
-    if (normApp.includes(normalizeAppName(key))) return slug;
+  for (const [key, candidates] of Object.entries(SKILL_APP_MAPPING)) {
+    if (normApp.includes(normalizeAppName(key))) {
+      const picked = pickCandidateSlug(candidates, validSlugs);
+      if (picked) return picked;
+    }
   }
-  for (const [key, slug] of Object.entries(SKILL_APP_MAPPING)) {
-    if (normWindow.includes(key.toLowerCase())) return slug;
+  for (const [key, candidates] of Object.entries(SKILL_APP_MAPPING)) {
+    if (normWindow.includes(key.toLowerCase())) {
+      const picked = pickCandidateSlug(candidates, validSlugs);
+      if (picked) return picked;
+    }
   }
 
   return null;
@@ -105,17 +125,24 @@ function getSkillSlugFromTodo(label: string, validSlugs?: Set<string>): string |
     }
   }
 
-  for (const [key, slug] of Object.entries(SKILL_TODO_MAPPING)) {
-    if (normLabel.includes(key.toLowerCase())) return slug;
+  for (const [key, candidates] of Object.entries(SKILL_TODO_MAPPING)) {
+    if (normLabel.includes(key.toLowerCase())) {
+      const picked = pickCandidateSlug(candidates, validSlugs);
+      if (picked) return picked;
+    }
   }
   return null;
 }
 
-export async function getSkillHoursSummary(
+export async function getCareerHoursAndLogs(
   supabase: SupabaseClient,
   userId: string,
   skills: CareerSkill[],
-): Promise<SkillHoursSummary[]> {
+): Promise<{
+  summary: SkillHoursSummary[];
+  lessonLogs: Record<string, LessonLogSummary>;
+  recentLogs: CareerLogEntry[];
+}> {
   const result: SkillHoursSummary[] = [];
   const validSlugs = new Set(skills.map(s => s.slug));
 
@@ -123,16 +150,17 @@ export async function getSkillHoursSummary(
   const [recentRes, olderManualRes] = await Promise.all([
     supabase
       .from('activity_events_cache')
-      .select('app, window, duration_seconds, event_timestamp')
+      .select('id, app, window, duration_seconds, event_timestamp, source')
       .eq('user_id', userId)
       .gte('event_timestamp', thirtyDaysAgo)
       .order('event_timestamp', { ascending: false }),
     supabase
       .from('activity_events_cache')
-      .select('app, window, duration_seconds, event_timestamp')
+      .select('id, app, window, duration_seconds, event_timestamp, source')
       .eq('user_id', userId)
       .in('source', ['focus_session', 'manual_log'])
-      .lt('event_timestamp', thirtyDaysAgo),
+      .lt('event_timestamp', thirtyDaysAgo)
+      .order('event_timestamp', { ascending: false }),
   ]);
 
   const cacheData = [
@@ -141,6 +169,8 @@ export async function getSkillHoursSummary(
   ];
 
   const skillMinutes: Record<string, { total: number; today: number; thisWeek: number }> = {};
+  const lessonLogs: Record<string, LessonLogSummary> = {};
+  const recentLogs: CareerLogEntry[] = [];
 
   if (cacheData.length > 0) {
     const todayStart = new Date();
@@ -149,22 +179,49 @@ export async function getSkillHoursSummary(
 
     for (const event of cacheData) {
       const slug = getSkillSlugFromApp(event.app, event.window, validSlugs);
-      if (!slug) continue;
-
       const minutes = Math.round(event.duration_seconds / 60);
       const eventDate = new Date(event.event_timestamp);
 
-      if (!skillMinutes[slug]) {
-        skillMinutes[slug] = { total: 0, today: 0, thisWeek: 0 };
+      if (slug) {
+        if (!skillMinutes[slug]) {
+          skillMinutes[slug] = { total: 0, today: 0, thisWeek: 0 };
+        }
+        skillMinutes[slug].total += minutes;
+        if (eventDate >= todayStart) skillMinutes[slug].today += minutes;
+        if (eventDate >= weekStart) skillMinutes[slug].thisWeek += minutes;
       }
 
-      skillMinutes[slug].total += minutes;
+      if (event.source === 'manual_log' || event.source === 'focus_session') {
+        const lessonId = extractLessonIdFromWindow(event.window || '');
+        const entry: CareerLogEntry = {
+          id: String(event.id),
+          skillSlug: slug || event.app,
+          lessonId,
+          minutes,
+          notes: cleanLogNotesFromWindow(event.window || ''),
+          source: event.source,
+          timestamp: event.event_timestamp,
+        };
+        if (recentLogs.length < 30) recentLogs.push(entry);
 
-      if (eventDate >= todayStart) {
-        skillMinutes[slug].today += minutes;
-      }
-      if (eventDate >= weekStart) {
-        skillMinutes[slug].thisWeek += minutes;
+        if (lessonId) {
+          if (!lessonLogs[lessonId]) {
+            lessonLogs[lessonId] = {
+              lessonId,
+              totalMinutes: 0,
+              logCount: 0,
+              lastLoggedAt: null,
+              entries: [],
+            };
+          }
+          const bucket = lessonLogs[lessonId];
+          bucket.totalMinutes += minutes;
+          bucket.logCount += 1;
+          if (!bucket.lastLoggedAt || event.event_timestamp > bucket.lastLoggedAt) {
+            bucket.lastLoggedAt = event.event_timestamp;
+          }
+          bucket.entries.push(entry);
+        }
       }
     }
   }
@@ -193,12 +250,8 @@ export async function getSkillHoursSummary(
 
       skillMinutes[slug].total += minutes;
 
-      if (todoDate >= todayStart) {
-        skillMinutes[slug].today += minutes;
-      }
-      if (todoDate >= weekStart) {
-        skillMinutes[slug].thisWeek += minutes;
-      }
+      if (todoDate >= todayStart) skillMinutes[slug].today += minutes;
+      if (todoDate >= weekStart) skillMinutes[slug].thisWeek += minutes;
     }
   }
 
@@ -219,5 +272,14 @@ export async function getSkillHoursSummary(
     });
   }
 
-  return result;
+  return { summary: result, lessonLogs, recentLogs };
+}
+
+export async function getSkillHoursSummary(
+  supabase: SupabaseClient,
+  userId: string,
+  skills: CareerSkill[],
+): Promise<SkillHoursSummary[]> {
+  const { summary } = await getCareerHoursAndLogs(supabase, userId, skills);
+  return summary;
 }

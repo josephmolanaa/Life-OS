@@ -1,6 +1,6 @@
 ﻿import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { getSkillHoursSummary } from '@/lib/career-hours';
+import { getCareerHoursAndLogs } from '@/lib/career-hours';
 
 export async function GET() {
   try {
@@ -11,6 +11,8 @@ export async function GET() {
       return NextResponse.json({
         error: 'Unauthorized',
         summary: [],
+        lessonLogs: {},
+        recentLogs: [],
       }, { status: 401 });
     }
 
@@ -21,11 +23,11 @@ export async function GET() {
 
     if (skillsError) throw skillsError;
 
-    const summary = await getSkillHoursSummary(supabase, user.id, skills || []);
+    const { summary, lessonLogs, recentLogs } = await getCareerHoursAndLogs(supabase, user.id, skills || []);
 
-    return NextResponse.json({ summary });
+    return NextResponse.json({ summary, lessonLogs, recentLogs });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message, summary: [] }, { status: 500 });
+    return NextResponse.json({ error: message, summary: [], lessonLogs: {}, recentLogs: [] }, { status: 500 });
   }
 }
