@@ -20,6 +20,11 @@ npm run dev
 
 ## Windows desktop
 
+Install Visual Studio Build Tools with the Desktop development with C++ workload
+and a recent Windows SDK. The Windows build compiles the x64 Duckies helper
+from `native/DuckiesHelper.cpp` during `desktop:prepare` using MSVC and C++/WinRT.
+Use `npm run desktop:native` to rebuild the helper by itself.
+
 Run `npm run desktop:build` to build the Next.js standalone server and the Windows
 installer in `dist`. The build checks the packaged updater dependency tree and
 server assets; rerun that check with `npm run desktop:check`.
@@ -30,7 +35,8 @@ Closing the app window hides Life OS in the Windows notification-area hidden ico
 use the tray menu to reopen it or quit. On first install, startup with Windows is
 enabled by default and can be toggled from the tray menu. Startup launches hidden.
 
-Git pushes do not publish desktop updates. `npm run desktop:publish` requires a
+Pushing a matching version tag such as `v1.0.14` runs the desktop release workflow.
+Branch pushes only update the source. `npm run desktop:publish` requires a
 GitHub token via `GH_TOKEN` and publishes the installer, blockmap, and `latest.yml`
 to the configured GitHub repository. Bump the package version for each release.
 Never commit tokens or bundle `.env.local`.

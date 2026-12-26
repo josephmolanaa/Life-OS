@@ -357,7 +357,27 @@ async function checkUpdater() {
   assert.equal(await duckiesDesktop.handlers.get('lifeos:duckies-open-toast')(notchEvent, null), false);
   // Windows toast listener (spawned[1]) -> Discord link in wpndatabase -> click opens the deep link.
   const toastProcess = duckiesDesktop.spawned[1];
-  assert.equal(toastProcess.cmd, 'powershell.exe');
+  assert.deepEqual(JSON.parse(JSON.stringify(await duckiesDesktop.handlers.get('lifeos:duckies-get-audio-media')(notchEvent))), { volume: null, media: null });
+  assert.equal(path.basename(toastProcess.cmd), 'DuckiesHelper.exe');
+  assert.deepEqual(Array.from(toastProcess.args), ['--notifications']);
+  const writes = [];
+  toastProcess.stdin = { write: s => writes.push(s) };
+  toastProcess.stdout.emit('data', '{"type":"vol');
+  toastProcess.stdout.emit('data', 'ume","level":36,"initial":true}\r\n{"type":"media","title":"Test","status":"Paused","position":2}\n');
+  const state = await duckiesDesktop.handlers.get('lifeos:duckies-get-audio-media')(notchEvent);
+  assert.equal(state.volume.level,36);
+  assert.equal(state.media.title,'Test');
+  await duckiesInvoke('duckies-set-settings', {enabled:true,notifications:false,sound:false});
+  assert.equal(writes.at(-1),'notifications 0\n');
+  await duckiesInvoke('duckies-set-settings', {enabled:true,notifications:true,sound:false});
+  assert.equal(writes.at(-1),'notifications 1\n');
+  duckiesDesktop.listeners.get('lifeos:duckies-media-control')(notchEvent,'next');
+  assert.equal(writes.at(-1),'next\r\n');
+  duckiesDesktop.listeners.get('lifeos:duckies-media-seek')(notchEvent,22);
+  assert.equal(writes.at(-1),'seek 22.00\r\n');
+  duckiesDesktop.listeners.get('lifeos:duckies-set-volume')(notchEvent,53);
+  assert.equal(writes.at(-1),'setVolume 0.530\r\n');
+
   duckiesDesktop.setSqliteRow({ Payload: Buffer.from('<toast launch="https://discord.com/channels/123456789012345678/234567890123456789/345678901234567890"/>') });
   toastProcess.stdout.emit('data', JSON.stringify({ type: 'toast', id: 7, app: 'Discord', appId: 'com.squirrel.Discord.Discord', title: 'Alice', body: 'hi' }) + '\n');
   await settle();
@@ -392,16 +412,15 @@ async function checkUpdater() {
   assert.notEqual(lastNotification, shown);
   assert.equal(lastNotification.options.title, 'Fallback');
   // Audio & media IPC handlers
-  assert.deepEqual(JSON.parse(JSON.stringify(await duckiesDesktop.handlers.get('lifeos:duckies-get-audio-media')(notchEvent))), { volume: null, media: null });
+
   assert.doesNotThrow(() => duckiesDesktop.listeners.get('lifeos:duckies-media-control')(notchEvent, 'playPause'));
   assert.doesNotThrow(() => duckiesDesktop.listeners.get('lifeos:duckies-set-volume')(notchEvent, 0.5));
 
   await duckiesInvoke('duckies-set-settings', { enabled: false, notifications: false, sound: false });
   assert.equal(notch.destroyed, true);
-  // spawned[0] is the bundled Next server; notification and audio/media listeners are the next processes started.
-  assert.equal(duckiesDesktop.spawned.filter(p => p.cmd !== 'explorer.exe').length, 3, 'Windows notification and audio/media listeners started on open');
-  assert.equal(duckiesDesktop.spawned[1].killed, true, 'Windows notification listener stopped on close');
-  assert.equal(duckiesDesktop.spawned[2].killed, true, 'Duckies audio/media listener stopped on close');
+  // spawned[0] is the bundled Next server; one combined listener follows.
+  assert.equal(duckiesDesktop.spawned.filter(p => p.cmd !== 'explorer.exe').length, 2, 'Only one native Duckies listener starts');
+  assert.equal(duckiesDesktop.spawned[1].killed, true, 'Combined listener stopped on close');
   console.log('Desktop Duckies OK: settings persistence, window creation/destroy, bounds validation, sender trust, toast click actions.');
 
   const api = exposed.lifeOsUpdater;

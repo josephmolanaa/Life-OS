@@ -45,3 +45,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Compiled locally and by the Windows desktop build
+/native/*.obj
+/native/*.exe
+/native/*.pdb

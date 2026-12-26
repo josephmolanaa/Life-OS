@@ -148,6 +148,7 @@ const duckiesAllows = app => { const list = readDuckiesSettings().allowedApps; r
 ipcMain.handle('lifeos:duckies-known-apps', event => { assertSettingsRenderer(event); return [...new Set([...knownNotificationApps, ...(readDuckiesSettings().allowedApps || [])])].sort((a, b) => a.localeCompare(b)); });
 
 let suppressedBannerKeys = new Set();
+let bannerGeneration = 0;
 function setRegistryShowBanner(key, value) {
   if (process.platform !== 'win32') return;
   const cp = require('node:child_process');
@@ -158,6 +159,7 @@ function setRegistryShowBanner(key, value) {
 }
 
 function syncWindowsNotificationBanners(settings) {
+  const generation = ++bannerGeneration;
   if (process.platform !== 'win32') return;
   const cp = require('node:child_process');
   if (typeof cp.execFile !== 'function') return;
@@ -165,7 +167,7 @@ function syncWindowsNotificationBanners(settings) {
   const shouldSuppress = Boolean(settings?.enabled && settings?.notifications && settings?.hideWindowsBanners !== false && Array.isArray(settings?.allowedApps) && settings.allowedApps.length > 0);
 
   cp.execFile('reg.exe', ['query', basePath], (err, stdout) => {
-    if (err || !stdout) return;
+    if (generation !== bannerGeneration || quitting || err || !stdout) return;
     const subkeys = stdout.split(/\r?\n/).map(l => l.trim()).filter(l => l.startsWith(basePath + '\\'));
     const targetApps = shouldSuppress ? (settings.allowedApps || []) : [];
     const keysToSuppress = new Set();
@@ -204,7 +206,7 @@ function syncWindowsNotificationBanners(settings) {
 
 function openDuckiesIfEnabled() {
   const current = readDuckiesSettings();
-  syncWindowsNotificationBanners(current);
+  // Wait for a working Windows listener before hiding system banners.
   if (current.enabled) createDuckiesWindow();
 }
 
@@ -220,8 +222,8 @@ ipcMain.handle('lifeos:duckies-set-settings', (event, input) => {
   if (allowedApps) payload.allowedApps = [...new Set(allowedApps)];
   if (typeof hideWindowsBanners === 'boolean') payload.hideWindowsBanners = hideWindowsBanners;
   const next = writeDuckiesSettings(payload);
-  syncWindowsNotificationBanners(next);
-  if (next.enabled) createDuckiesWindow(); else closeDuckiesWindow();
+  syncWindowsNotificationBanners(['events','fallback'].includes(notificationMode) ? next : {enabled:false});
+  if (next.enabled) { createDuckiesWindow(); updateDuckiesListener(); } else closeDuckiesWindow();
   if (duckiesWindow && !duckiesWindow.isDestroyed()) duckiesWindow.webContents.send('lifeos:duckies-settings-changed', next);
   return next;
 });
@@ -276,7 +278,7 @@ ipcMain.handle('lifeos:duckies-clipboard', async event => {
 });
 ipcMain.handle('lifeos:duckies-get-audio-media', event => {
   assertDuckiesWindow(event);
-  return lastAudioMediaState;
+  return getDuckiesState();
 });
 ipcMain.on('lifeos:duckies-media-control', safeListener((event, action) => {
   assertDuckiesWindow(event);
@@ -339,7 +341,6 @@ function windowsToastAction(item, link) {
 
 // Mirrors every Windows toast (any app) into the island via the built-in WinRT notification listener.
 // The OS still shows its own corner toast: Windows has no public API to suppress other apps' toasts.
-let windowsNotifications;
 // WinRT hides toast XML. Match the exact toast before using any activation data.
 function discordToastXml(id, appId) {
   if (!Number.isInteger(id) || typeof appId !== 'string') return undefined;
@@ -372,97 +373,155 @@ function discordAvatar(username) {
     } finally { db.close(); }
   } catch { return undefined; }
 }
-function startWindowsNotifications() {
-  if (process.platform !== 'win32' || windowsNotifications) return;
-  try {
-    // PowerShell can't read files inside app.asar, so stage the script in userData first.
-    const script = path.join(app.getPath('userData'), 'windows-notifications.ps1');
-    fs.writeFileSync(script, fs.readFileSync(path.join(__dirname, 'windows-notifications.ps1')));
-    windowsNotifications = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-  } catch (error) { console.error('Windows notification listener unavailable:', error); return; }
-  let buffer = '';
-  windowsNotifications.stdout.setEncoding?.('utf8');
-  windowsNotifications.stdout.on('data', chunk => {
-    buffer += chunk;
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop() || '';
-    for (const line of lines) {
-      let item;
-      try { item = JSON.parse(line); } catch { continue; }
-      if (item?.type !== 'toast' || !duckiesWindow || duckiesWindow.isDestroyed() || !readDuckiesSettings().notifications) continue;
-      if (item.app) knownNotificationApps.add(String(item.app).slice(0, 80));
-      if (!duckiesAllows(String(item.app || 'Windows'))) continue;
-      if (item.appId && readDuckiesSettings().hideWindowsBanners !== false) {
-        const key = `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\${item.appId}`;
-        if (!suppressedBannerKeys.has(key)) {
-          setRegistryShowBanner(key, 0);
-          suppressedBannerKeys.add(key);
-        }
-      }
-      const title = String(item.title || item.app || 'Windows').slice(0, 80);
-      const discord = /^com\.squirrel\.Discord(?:PTB|Canary)?\.Discord(?:PTB|Canary)?$/i.test(item.appId);
-      const link = discord ? discordToastLink(discordToastXml(item.id, item.appId)) : undefined;
-      const actionId = registerToastAction(windowsToastAction(item, link));
-      if (item.app === 'Discord') {
-        // Discord: avatar + username + "N New Messages", like its own toast.
-        duckiesWindow.webContents.send('lifeos:duckies-toast', { title, body: String(item.body || '').slice(0, 160), tone: 'discord', image: discordAvatar(title), actionId });
-        continue;
-      }
-      const body = [item.app && item.app !== title ? item.app : '', String(item.body || '')].filter(Boolean).join(' · ').slice(0, 160);
-      duckiesWindow.webContents.send('lifeos:duckies-toast', { title, body, tone: 'blue', actionId });
+function dispatchToast(item) {
+  if (item?.type !== 'toast' || !duckiesWindow || duckiesWindow.isDestroyed() || !readDuckiesSettings().notifications) return;
+  if (item.app) knownNotificationApps.add(String(item.app).slice(0, 80));
+  if (!duckiesAllows(String(item.app || 'Windows'))) return;
+  if (item.appId && readDuckiesSettings().hideWindowsBanners !== false) {
+    const key = `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\${item.appId}`;
+    if (!suppressedBannerKeys.has(key)) {
+      setRegistryShowBanner(key, 0);
+      suppressedBannerKeys.add(key);
     }
-  });
-  windowsNotifications.on('exit', () => { windowsNotifications = undefined; });
-}
-function stopWindowsNotifications() {
-  windowsNotifications?.kill();
-  windowsNotifications = undefined;
+  }
+  const title = String(item.title || item.app || 'Windows').slice(0, 80);
+  const discord = /^com\.squirrel\.Discord(?:PTB|Canary)?\.Discord(?:PTB|Canary)?$/i.test(item.appId);
+  const link = discord ? discordToastLink(discordToastXml(item.id, item.appId)) : undefined;
+  const actionId = registerToastAction(windowsToastAction(item, link));
+  if (item.app === 'Discord') {
+    // Discord: avatar + username + "N New Messages", like its own toast.
+    duckiesWindow.webContents.send('lifeos:duckies-toast', { title, body: String(item.body || '').slice(0, 160), tone: 'discord', image: discordAvatar(title), actionId });
+    return;
+  }
+  const body = [item.app && item.app !== title ? item.app : '', String(item.body || '')].filter(Boolean).join(' · ').slice(0, 160);
+  duckiesWindow.webContents.send('lifeos:duckies-toast', { title, body, tone: 'blue', actionId });
 }
 
 let duckiesAudioMediaProcess;
 let lastAudioMediaState = { volume: null, media: null };
-
-function startDuckiesAudioMedia() {
-  if (process.platform !== 'win32' || duckiesAudioMediaProcess) return;
+let helperRetry;
+let helperFailures = 0;
+let mediaAnchorMs = 0;
+let notificationMode;
+function getDuckiesState() {
+  const { volume, media } = lastAudioMediaState;
+  if (media?.status !== 'Playing' || !mediaAnchorMs) return lastAudioMediaState;
+  const pos = media.position + Math.max(0, Date.now() - mediaAnchorMs) / 1000;
+  return { volume, media: { ...media, position: media.duration > 0 ? Math.min(media.duration, pos) : pos } };
+}
+function reduceArt(base64) {
+  if (!base64 || base64.length > 2800000) return '';
   try {
-    const script = path.join(app.getPath('userData'), 'duckies-media-audio.ps1');
-    fs.writeFileSync(script, fs.readFileSync(path.join(__dirname, 'duckies-media-audio.ps1')));
-    duckiesAudioMediaProcess = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-  } catch (error) { console.error('Duckies audio/media listener unavailable:', error); return; }
-  let buffer = '';
-  duckiesAudioMediaProcess.stdout?.setEncoding?.('utf8');
-  duckiesAudioMediaProcess.stdout?.on('data', chunk => {
-    buffer += chunk;
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop() || '';
-    for (const line of lines) {
-      let item;
-      try { item = JSON.parse(line); } catch { continue; }
-      if (!duckiesWindow || duckiesWindow.isDestroyed()) continue;
-      if (item?.type === 'volume') {
-        lastAudioMediaState.volume = item;
-        duckiesWindow.webContents.send('lifeos:duckies-volume', item);
-      } else if (item?.type === 'media') {
-        lastAudioMediaState.media = item;
-        duckiesWindow.webContents.send('lifeos:duckies-media', item);
+    const img = require('electron').nativeImage.createFromBuffer(Buffer.from(base64, 'base64'));
+    if (img.isEmpty()) return '';
+    const {width,height}=img.getSize();
+    if (!width || !height || width > 4096 || height > 4096) return '';
+    const sample = img.resize({ width: 16, height: 16 }).toBitmap();
+    for (let i = 0; i < sample.length; i += 4) {
+      if (Math.abs(sample[i]-sample[i+1]) > 12 || Math.abs(sample[i+1]-sample[i+2]) > 12) {
+        const thumb = Math.max(width,height) > 256 ? img.resize(width >= height ? {width:256} : {height:256}) : img;
+        return 'data:image/jpeg;base64,' + thumb.toJPEG(85).toString('base64');
       }
     }
-  });
-  duckiesAudioMediaProcess.on('exit', () => { duckiesAudioMediaProcess = undefined; });
+  } catch {}
+  return '';
 }
-
-function stopDuckiesAudioMedia() {
-  if (duckiesAudioMediaProcess) {
-    try { duckiesAudioMediaProcess.stdin?.write('exit\r\n'); } catch {}
-    duckiesAudioMediaProcess.kill();
-    duckiesAudioMediaProcess = undefined;
+function dispatchNative(item) {
+  if (!item || !duckiesWindow || duckiesWindow.isDestroyed()) return;
+  if (item.type === 'status') {
+    if (item.component === 'notifications') {
+      if (notificationMode === item.status) return;
+      notificationMode = item.status;
+      // Never leave native banners hidden when the listener can't receive events.
+      if (['denied','unavailable','unspecified'].includes(item.status)) {
+        syncWindowsNotificationBanners({ enabled: false });
+      } else if (['events','fallback'].includes(item.status)) syncWindowsNotificationBanners(readDuckiesSettings());
+    }
+    return;
+  }
+  if (item.type === 'toast') return dispatchToast(item);
+  if (item.type === 'volume') {
+    lastAudioMediaState.volume = item;
+    duckiesWindow.webContents.send('lifeos:duckies-volume', item);
+  } else if (item.type === 'media') {
+    const previous = lastAudioMediaState.media;
+    const thumb = typeof item.cover === 'string' ? reduceArt(item.cover)
+      : item.title && previous?.title === item.title && previous?.artist === item.artist ? previous.thumbnail : '';
+    delete item.cover;
+    item.thumbnail = thumb;
+    mediaAnchorMs = Date.now();
+    lastAudioMediaState.media = item;
+    duckiesWindow.webContents.send('lifeos:duckies-media', item);
   }
 }
+function updateDuckiesListener() {
+  const enabled = readDuckiesSettings().notifications;
+  if (!enabled) toastActions.clear();
+  if (!enabled) notificationMode = 'off';
+  duckiesAudioMediaProcess?.stdin?.write?.(enabled ? 'notifications 1\n' : 'notifications 0\n');
+}
+function startDuckiesAudioMedia() {
+  if (process.platform !== 'win32' || duckiesAudioMediaProcess || quitting || !readDuckiesSettings().enabled) return;
+  clearTimeout(helperRetry);
+  const args = readDuckiesSettings().notifications ? ['--notifications'] : [];
+  const started = Date.now();
+  let child;
+  function failed() {
+    if (child && duckiesAudioMediaProcess !== child) return;
+    duckiesAudioMediaProcess = undefined;
+    if (quitting || !duckiesWindow || !readDuckiesSettings().enabled) return;
+    notificationMode = undefined;
+    syncWindowsNotificationBanners({ enabled: false });
+    if (Date.now() - started > 60000) helperFailures = 0;
+    helperRetry = setTimeout(startDuckiesAudioMedia, Math.min(60000, 1500 * 2 ** Math.min(6,helperFailures++)));
+    helperRetry.unref?.();
+  }
+  try {
+    child = spawn(path.join(process.resourcesPath, 'DuckiesHelper.exe'), args,
+      { windowsHide: true, stdio: ['pipe','pipe','ignore'] });
+  } catch { failed(); return; }
+  duckiesAudioMediaProcess = child;
+  child.once('error', failed);
+  child.once('exit', failed);
+  child.stdin?.on?.('error', () => {});
+  child.stdout.setEncoding?.('utf8');
+  let rest = '';
+  child.stdout.on('data', chunk => {
+    if (child !== duckiesAudioMediaProcess) return;
+    const parts = (rest + chunk).split(/\r?\n/);
+    rest = parts.pop();
+    if (rest.length > 3200000) { child.kill(); return; }
+    for (const part of parts) {
+      if (!part) continue;
+      try { dispatchNative(JSON.parse(part)); } catch { console.warn('Duckies helper message skipped'); }
+    }
+  });
+}
+function stopDuckiesAudioMedia() {
+  clearTimeout(helperRetry);
+  clearTimeout(duckiesRecoverTimer);
+  const child = duckiesAudioMediaProcess;
+  duckiesAudioMediaProcess = undefined;
+  if (child) {
+    if (child.stdin?.end) {
+      child.stdin.end('exit\n');
+      const guard = setTimeout(() => { if (child.exitCode == null) child.kill(); }, 2500);
+      child.once('exit', () => clearTimeout(guard));
+      guard.unref?.();
+    } else child.kill();
+  }
+  helperFailures = 0;
+  notificationMode = undefined;
+  lastAudioMediaState = { volume: null, media: null };
+  mediaAnchorMs = 0;
+  toastActions.clear();
+  if (duckiesWatchdog) { clearInterval(duckiesWatchdog); duckiesWatchdog = undefined; }
+}
+
 
 function closeDuckiesWindow() {
   if (duckiesWindow && !duckiesWindow.isDestroyed()) duckiesWindow.close();
   duckiesWindow = undefined;
-  stopWindowsNotifications();
   stopDuckiesAudioMedia();
 }
 function resizeDuckies(height, width) {
@@ -482,18 +541,17 @@ function createDuckiesWindow() {
   const idleHeight = 36;
   const idleX = Math.round((width - idleWidth) / 2);
   // Fixed canvas clipped to the pill with setShape (see lifeos:duckies-shape).
-  duckiesWindow = new BrowserWindow({ width, height, x: Math.round((screenWidth - width) / 2), y: 8, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, resizable: false, movable: false, focusable: true, hasShadow: false, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
+  duckiesWindow = new BrowserWindow({ width, height, x: Math.round((screenWidth - width) / 2), y: 8, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, resizable: false, movable: false, focusable: true, hasShadow: false, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: true } });
   duckiesWindow.setShape([{ x: idleX, y: 0, width: idleWidth, height: idleHeight }]);
   duckiesWindow.setAlwaysOnTop(true, 'floating');
   duckiesWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  duckiesWindow.on('closed', () => { duckiesWindow = undefined; stopWindowsNotifications(); stopDuckiesAudioMedia(); });
+  duckiesWindow.on('closed', () => { duckiesWindow = undefined; stopDuckiesAudioMedia(); });
   // Self-heal: a crashed renderer or failed load used to leave the island blank until Life OS restarted.
   const contents = duckiesWindow.webContents;
   contents.on?.('render-process-gone', () => recoverDuckies('renderer gone'));
   contents.on?.('did-fail-load', (_event, code, _desc, _url, isMainFrame) => { if (isMainFrame && code !== -3) recoverDuckies(`load failed ${code}`); });
   contents.on?.('unresponsive', () => recoverDuckies('unresponsive'));
   duckiesWindow.loadURL(`http://127.0.0.1:${port}/duckies`).catch(console.error);
-  startWindowsNotifications();
   startDuckiesAudioMedia();
   startDuckiesWatchdog();
 }
@@ -525,12 +583,16 @@ function reassertDuckies() {
   const timer = setTimeout(() => recoverDuckies('ping timeout'), 8000);
   contents.executeJavaScript('1', true).then(() => clearTimeout(timer), () => {});
 }
-let duckiesWatchdog;
+let duckiesWatchdog, monitorsBound = false;
 function startDuckiesWatchdog() {
   if (duckiesWatchdog) return;
-  const { screen, powerMonitor } = require('electron');
-  for (const event of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on?.(event, () => setTimeout(reassertDuckies, 500));
-  for (const event of ['resume', 'unlock-screen']) powerMonitor?.on?.(event, () => setTimeout(reassertDuckies, 1500));
+  if (!monitorsBound) {
+    monitorsBound = true;
+    const { screen, powerMonitor } = require('electron');
+    for (const event of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on?.(event, () => setTimeout(reassertDuckies, 500));
+    for (const event of ['resume', 'unlock-screen']) powerMonitor?.on?.(event, () => setTimeout(reassertDuckies, 1500));
+    powerMonitor?.on?.('resume', () => duckiesAudioMediaProcess?.stdin?.write?.('refresh\n'));
+  }
   duckiesWatchdog = setInterval(reassertDuckies, 30000);
   duckiesWatchdog.unref?.();
 }
@@ -901,6 +963,6 @@ app.on('before-quit', () => {
     } catch {}
   }
   suppressedBannerKeys.clear();
-  stopWindowsNotifications();
+  stopDuckiesAudioMedia();
   stopServer();
 });

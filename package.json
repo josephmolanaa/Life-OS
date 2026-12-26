@@ -8,7 +8,8 @@
     "build": "node scripts/build.cjs",
     "start": "next start",
     "desktop:dev": "electron .",
-    "desktop:prepare": "node scripts/prepare-desktop.cjs",
+    "desktop:native": "native\\build.cmd",
+    "desktop:prepare": "npm run desktop:native && node scripts/prepare-desktop.cjs",
     "desktop:check": "node scripts/check-desktop-lifecycle.cjs && node scripts/check-desktop.cjs",
     "desktop:build": "npm run build && npm run desktop:prepare && electron-builder --win nsis --publish never && npm run desktop:check",
     "desktop:publish": "npm run build && npm run desktop:prepare && electron-builder --win nsis --publish always"
@@ -44,6 +45,7 @@
       "package.json"
     ],
     "extraResources": [
+      { "from": "native/DuckiesHelper.exe", "to": "DuckiesHelper.exe" },
       {
         "from": ".next/standalone",
         "to": "app-server",

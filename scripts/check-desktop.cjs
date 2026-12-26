@@ -7,6 +7,9 @@ const asar = require('@electron/asar');
 const resources = path.join(__dirname, '..', 'dist', 'win-unpacked', 'resources');
 const project = path.join(__dirname, '..');
 const archive = path.join(resources, 'app.asar');
+const helper = 'DuckiesHelper.exe';
+assert.ok(fs.readFileSync(path.join(resources, helper)).equals(fs.readFileSync(path.join(project, 'native', helper))),
+  'Packaged Duckies helper must match the native build');
 const files = new Set(asar.listPackage(archive).map((file) => file.replaceAll('\\', '/').replace(/^\//, '')));
 assert.ok(files.has('electron/preload.cjs'), 'Missing secure-storage preload');
 for (const file of ['electron/main.cjs', 'electron/preload.cjs', 'electron/windows-notifications.ps1', 'electron/read-clipboard.ps1', 'electron/duckies-media-audio.ps1']) {
