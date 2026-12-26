@@ -23,9 +23,17 @@ const client = { auth: { getUser: async () => ({ data: { user } }) }, from() {
 } };
 function load(file) {
  const exports = {};
- vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports, Date: Clock, Intl, URL, require: name => name === 'next/server' ? { NextResponse: { json: (value, options = {}) => ({ value, status: options.status || 200 }) } } : { createClient: async () => client } });
+ const compilerOptions = { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 };
+ const { outputText } = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions });
+ vm.runInNewContext(outputText, { exports, Date: Clock, Intl, URL, require(name) {
+  if (name === '@/lib/todoist') return todoist;
+  if (name === '@/lib/supabase/server') return { createClient: async () => client };
+  if (name === 'next/server') return { NextResponse: { json: (value, options = {}) => ({ value, status: options.status || 200 }) } };
+  throw new Error('Unexpected import in ' + file + ' - ' + name);
+ } });
  return exports;
 }
+const todoist = load('src/lib/todoist.ts');
 const { GET } = load('src/app/api/todos/route.ts');
 const { PUT } = load('src/app/api/todos/[id]/route.ts');
 const todoId = '12345678-1234-1234-1234-123456789012';
