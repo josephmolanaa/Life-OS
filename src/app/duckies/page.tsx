@@ -7,7 +7,7 @@ import { useTodoistTasks } from '@/components/use-todoist-tasks';
 import { duckiesDisplayKey, formatCountdown, readDuckiesDisplay, type DuckiesDisplay } from '@/lib/duckies-display';
 import { getLang, type Lang } from '@/lib/i18n';
 import { PixelDuck, duckScenes, type DuckScene } from '@/components/pixel-duck';
-import { localDate } from '@/lib/todoist';
+import { dueTaskReminders, localDate } from '@/lib/todoist';
 import { getActiveHuntDate, readWaterForDate, writeWaterForDate, syncHuntPillar, HUNT_STORAGE_EVENT } from '@/lib/hunt-storage';
 
 type Tab = 'tasks' | 'timer' | 'water' | 'media' | 'pet' | 'shelf';
@@ -526,6 +526,35 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
     const timer = window.setInterval(() => notify({ title: id ? 'Waktunya minum' : 'Time to drink', body: `${water} / ${waterGoal} ml`, tone: 'blue' }), reminderMinutes * 60000);
     return () => window.clearInterval(timer);
   }, [reminderMinutes, water, waterGoal, notify, id]);
+
+  // Task reminders: notify 5 minutes before start and 5 minutes before end of each scheduled task.
+  const remindedKeys = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!todoist.tasks.length || !settings.notifications || dnd || expanded || volumeHud || toast) return;
+    const tick = () => {
+      const now = Date.now();
+      for (const reminder of dueTaskReminders(todoist.tasks, now)) {
+        if (!remindedKeys.current.has(reminder.key)) {
+          remindedKeys.current.add(reminder.key);
+          const when = new Date(reminder.at);
+          const minutesAway = Math.max(1, Math.round((reminder.at - now) / 60000));
+          if (reminder.phase === 'start') {
+            notify({ title: id ? 'Tugas akan dimulai' : 'Task starting soon', body: `${reminder.label} · ${when.toLocaleTimeString(id ? 'id-ID' : 'en-US', { hour: '2-digit', minute: '2-digit' })} (${minutesAway} ${id ? 'menit' : 'min'})`, tone: 'amber' });
+          } else {
+            notify({ title: id ? 'Tugas akan selesai' : 'Task ending soon', body: `${reminder.label} · ${minutesAway} ${id ? 'menit lagi' : 'min left'}`, tone: 'green' });
+          }
+          break;
+        }
+      }
+      remindedKeys.current = new Set([...remindedKeys.current].filter(key => {
+        const at = key.split(':').pop();
+        return Number(at) > now - 60_000;
+      }));
+    };
+    tick();
+    const timer = window.setInterval(tick, 30_000);
+    return () => window.clearInterval(timer);
+  }, [todoist.tasks, notify, id, settings.notifications, dnd, expanded, volumeHud, toast]);
 
   const mode = expanded ? 'expanded' : volumeHud ? 'volume' : toast ? 'toast' : 'compact';
   const focusSeconds = focusMinutes * 60;

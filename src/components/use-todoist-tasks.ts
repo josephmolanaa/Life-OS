@@ -25,13 +25,33 @@ export function useTodoistTasks(lang: Lang) {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/todos?kind=task', { cache: 'no-store' }).then(async response => {
-      if (!response.ok) throw new Error();
-      const rows: DuckiesTask[] = await response.json();
-      if (active) setTasks(rows);
-    }).catch(() => { if (active) setError(lang === 'id' ? 'Tugas gagal dimuat. Muat ulang untuk mencoba lagi.' : 'Unable to load tasks. Refresh to retry.'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    let pending: AbortController | undefined;
+    const refresh = async () => {
+      if (pending || inFlight.current) return;
+      const controller = pending = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 15000);
+      try {
+        const response = await fetch('/api/todos?kind=task', { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error();
+        const rows: DuckiesTask[] = await response.json();
+        if (active && !controller.signal.aborted && !inFlight.current) {
+          setTasks(rows);
+          setError('');
+        }
+      } catch {
+        if (active) {
+          setTasks([]);
+          setError(lang === 'id' ? 'Tugas gagal dimuat. Mencoba lagi otomatis.' : 'Unable to load tasks. Retrying automatically.');
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        pending = undefined;
+        if (active) setLoading(false);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { active = false; pending?.abort(); window.clearInterval(timer); };
   }, [lang]);
 
   async function save(method: string, id?: string, body?: unknown) {

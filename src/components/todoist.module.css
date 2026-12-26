@@ -15,8 +15,9 @@
 .ganttSidebarHeader{height:57px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:12px;font-weight:600;color:var(--text2);background:var(--surface)}
 .ganttSidebarCount{font-size:11px;background:var(--surface2);padding:2px 6px;border-radius:10px}
 .ganttSidebarRows{display:flex;flex-direction:column}
-.ganttSidebarRow{height:40px;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 12px;gap:8px;font-size:13px;color:var(--text);cursor:pointer;transition:background .15s}
-.ganttSidebarRow:hover{background:var(--surface2)}
+.ganttSidebarRows .ganttSidebarRow{height:40px;border:0;border-bottom:1px solid var(--border);border-radius:0;display:flex;justify-content:flex-start;align-items:center;padding:0 12px;gap:8px;font-size:13px;font-weight:400;color:var(--text);background:transparent;text-align:left}
+.ganttSidebarRows .ganttSidebarRow:hover{background:var(--surface2)}
+.ganttSidebarRow:focus-visible,.calendarTask:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .ganttRowBullet{font-size:9px;color:var(--accent);flex-shrink:0}
 .ganttRowLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .ganttSidebarAdd{display:flex;align-items:center;gap:6px;padding:10px 14px!important;border:0!important;background:transparent!important;color:var(--text2)!important;font-size:12px!important;cursor:pointer;text-align:left}
@@ -24,10 +25,10 @@
 .ganttCanvas{flex:1;overflow-x:auto;overflow-y:hidden;position:relative;background:var(--surface)}
 .ganttHeader{position:sticky;top:0;background:var(--surface);border-bottom:1px solid var(--border);z-index:4}
 .ganttMonthsRow{display:flex;border-bottom:1px solid var(--border);height:28px;background:var(--surface2)}
-.ganttMonthBlock{font-size:11px;font-weight:600;color:var(--text2);padding:4px 10px;border-right:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center}
+.ganttMonthBlock{box-sizing:border-box;min-width:0;font-size:11px;font-weight:600;color:var(--text2);padding:4px 10px;border-right:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;align-content:center}
 .ganttColsRow{display:flex;height:28px}
-.ganttColHeader{display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--text2);border-right:1px solid var(--border);flex-shrink:0}
-.todayBadge{background:#eb5757;color:#fff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.ganttColHeader{display:grid;align-content:center;text-align:center;font-size:11px;color:var(--text2);border-right:1px solid var(--border);flex-shrink:0;overflow:hidden;white-space:nowrap}
+.ganttColHeader[aria-current=date]{color:var(--text);font-weight:700}
 .ganttGrid{position:relative;min-height:240px}
 .ganttTodayLine{position:absolute;top:0;bottom:0;width:2px;background:#eb5757;z-index:3;pointer-events:none}
 .ganttBackgroundGrid{position:absolute;top:0;bottom:0;left:0;right:0;display:flex;pointer-events:none}
@@ -44,3 +45,21 @@
 .ganttBarText{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .ganttBarTime{font-size:10px;color:var(--text2);margin-left:auto;padding-left:6px;white-space:nowrap}
 .timelineEmpty{padding:36px;text-align:center;color:var(--text2);font-size:13px}
+.timelineCalendar{margin:0;border:0;border-radius:0}
+.calendarCell .calendarTask{width:100%;min-width:0;min-height:24px;justify-content:flex-start;padding:3px 6px;text-align:left;background:var(--surface2);color:var(--text);font-weight:400}
+.calendarCell .calendarTask:hover{border-color:var(--accent)}
+.ganttWeeklyBar{height:8px;min-width:2px;padding:0;gap:0;background:color-mix(in srgb,var(--green) 14%,var(--surface));border:0;border-radius:2px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--green) 65%,var(--surface))}
+.ganttWeeklyBar:hover{background:color-mix(in srgb,var(--green) 28%,var(--surface));transform:none}
+.ganttWeeklyBar .ganttBarProgress{background:var(--green);border:0}
+.ganttPoint{min-width:6px;height:6px;transform:translateX(-50%);border-radius:50%}
+.ganttPoint:hover{transform:translateX(-50%)}
+.ganttGrid{overflow:hidden}
+.ganttWeek .ganttCanvas{min-width:0;overflow:clip}
+.ganttWeek .ganttColHeader,.ganttWeek .ganttGridCol{box-sizing:border-box}
+.ganttWeek .ganttColHeader{display:flex;align-items:center;justify-content:center;gap:4px}
+@media(max-width:600px){
+  .ganttSidebar{width:40%;min-width:0}
+  .ganttSidebarRows .ganttBarTime{display:none}
+  .ganttWeek .ganttSidebar{width:28%}
+  .ganttWeek .ganttColHeader{flex-direction:column;gap:0;font-size:10px;line-height:1.1}
+}

@@ -49,6 +49,97 @@ export function addDays(value: string, days: number) {
   date.setDate(date.getDate() + days);
   return localDate(date);
 }
+export function shiftMonth(value: string, delta: number) {
+  const date = new Date(`${value.slice(0, 7)}-01T12:00:00`);
+  date.setMonth(date.getMonth() + delta);
+  return localDate(date);
+}
+
+export function weekStart(value: string) {
+  const offset = (new Date(`${value}T12:00:00`).getDay() + 6) % 7;
+  return addDays(value, -offset);
+}
+
+export function monthGrid(value: string) {
+  const monday = weekStart(`${value.slice(0, 7)}-01`);
+  return Array.from({ length: 42 }, (_, i) => addDays(monday, i));
+}
+
+const HOUR = 60 * 60 * 1000;
+type ScheduledTask = Pick<Task, 'due_date' | 'due_time' | 'start_time' | 'end_time' | 'done'>;
+const progressAt = (done: boolean, now: number, from: number, to: number) => done ? 100 : Math.max(0, Math.min(100, (now - from) / (to - from) * 100));
+
+export function dailyTimeline(now: number) {
+  const start = now - 3 * HOUR;
+  const end = now + 24 * HOUR;
+  const hour = new Date(start);
+  // Subtract elapsed minutes so the second occurrence of a repeated DST hour stays distinct.
+  const firstHour = start - hour.getMinutes() * 60_000 - hour.getSeconds() * 1000 - hour.getMilliseconds();
+  const columns = Array.from({ length: Math.ceil((end - firstHour) / HOUR) }, (_, index) => {
+    const time = firstHour + index * HOUR;
+    const from = Math.max(time, start);
+    return { time, from, to: Math.min(time + HOUR, end) };
+  });
+  return { start, end, hour: HOUR, columns };
+}
+
+const DAY = 24 * HOUR;
+const dayStamp = (date: string) => Date.parse(`${date}T00:00:00Z`);
+const clockStamp = (time: string) => Date.parse(`1970-01-01T${time}Z`);
+const endsNextDay = (start: string, end: string) => clockStamp(end) < clockStamp(start);
+
+export function dueTaskReminders(tasks: readonly (ScheduledTask & Pick<Task, 'id' | 'label'>)[], now: number) {
+  const lead = 5 * 60_000;
+  return tasks.flatMap(task => {
+    if (task.done || !task.due_date) return [];
+    const time = task.start_time || task.due_time;
+    if (!time || !validTaskTime(time)) return [];
+    const start = new Date(`${task.due_date}T${time}`).getTime();
+    const events = [{ phase: 'start' as const, at: start, from: start - lead }];
+    const end = task.start_time && task.end_time && validTaskTime(task.end_time)
+      ? new Date(`${endsNextDay(time, task.end_time) ? addDays(task.due_date, 1) : task.due_date}T${task.end_time}`).getTime()
+      : NaN;
+    return [...events, { phase: 'end' as const, at: end, from: Math.max(start, end - lead) }]
+      .filter(event => event.from <= now && now < event.at)
+      .map(event => ({ ...event, key: `${task.id}:${event.phase}:${event.at}`, label: task.label }));
+  }).sort((a, b) => a.at - b.at);
+}
+
+export function dailyTaskBar(task: ScheduledTask, { start, end }: ReturnType<typeof dailyTimeline>, now: number) {
+  if (!task.due_date) return null;
+  const taskStart = new Date(`${task.due_date}T${task.start_time || task.due_time || '09:00'}`).getTime();
+  let taskEnd = taskStart + HOUR;
+  if (task.start_time && task.end_time) {
+    const endDate = endsNextDay(task.start_time, task.end_time) ? addDays(task.due_date, 1) : task.due_date;
+    taskEnd = Math.max(taskStart + 60_000, new Date(`${endDate}T${task.end_time}`).getTime());
+  }
+  const from = Math.max(taskStart, start);
+  const to = Math.min(taskEnd, end);
+  if (!(to > from)) return null;
+  return { offset: (from - start) / HOUR, duration: (to - from) / HOUR, progress: progressAt(task.done, now, from, to) };
+}
+
+// Weekly columns have equal widths even when the local clock changes for DST.
+export function weeklyTaskBar(task: ScheduledTask, firstDay: string, days: number, now: Date) {
+  if (!task.due_date) return null;
+  const origin = dayStamp(firstDay);
+  const day = dayStamp(task.due_date) - origin;
+  const from = day + clockStamp(task.start_time || task.due_time || '12:00');
+  const to = task.start_time && task.end_time
+    ? day + clockStamp(task.end_time) + (endsNextDay(task.start_time, task.end_time) ? DAY : 0)
+    : from;
+  const rangeEnd = days * DAY;
+  const clock = dayStamp(localDate(now)) - origin + now.getHours() * HOUR + now.getMinutes() * 60_000;
+  if (to === from) {
+    if (!(from >= 0 && from < rangeEnd)) return null;
+    return { offset: from / DAY, duration: 0, progress: task.done || clock >= from ? 100 : 0 };
+  }
+  const visibleStart = Math.max(0, from);
+  const visibleEnd = Math.min(rangeEnd, to);
+  if (!(visibleEnd > visibleStart)) return null;
+  return { offset: visibleStart / DAY, duration: (visibleEnd - visibleStart) / DAY, progress: progressAt(task.done, clock, visibleStart, visibleEnd) };
+}
+
 export function visibleTasks(tasks: Task[], view: TaskView, today: string, start: string, completed: boolean, priority: string, search: string, sort: string, end?: string) {
   const ranks = { HIGH: 0, MEDIUM: 1, LOW: 2 };
   return tasks.filter(task => (completed || !task.done) && (priority === 'all' || task.priority === priority) && task.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()) &&
