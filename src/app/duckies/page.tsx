@@ -14,7 +14,7 @@ type Tab = 'tasks' | 'timer' | 'water' | 'media' | 'pet' | 'shelf';
 type VolumeState = { level: number; muted: boolean };
 type MediaState = { status: string; title: string; artist: string; album: string; position: number; duration: number; thumbnail?: string; sourceAppId?: string };
 type Settings = { enabled: boolean; notifications: boolean; sound: boolean };
-type Toast = { id: number; title: string; body: string; tone: 'green' | 'blue' | 'amber' | 'discord'; image?: string };
+type Toast = { id: number; title: string; body: string; tone: 'green' | 'blue' | 'amber' | 'discord'; image?: string; actionId?: string };
 type Priority = 'LOW' | 'MEDIUM' | 'HIGH';
 type TaskMeta = { priority: Priority; due_date: string; due_time: string; start_time: string; end_time: string };
 const emptyMeta: TaskMeta = { priority: 'MEDIUM', due_date: '', due_time: '', start_time: '', end_time: '' };
@@ -507,7 +507,13 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
     toastTimer.current = window.setTimeout(() => setToast(null), 4200);
   }, [dnd, settings.notifications, settings.sound]);
   // Desktop notifications from main (updates, reminders, page `new Notification()`) drop into the island.
-  useEffect(() => window.lifeOsDuckies?.onToast?.(incoming => notify({ title: incoming.title, body: incoming.body, tone: (['blue', 'amber', 'discord'] as const).find(tone => tone === incoming.tone) ?? 'green', image: incoming.image?.startsWith('data:image/png;base64,') ? incoming.image : undefined })), [notify]);
+  useEffect(() => window.lifeOsDuckies?.onToast?.(incoming => notify({
+    title: incoming.title,
+    body: incoming.body,
+    tone: (['blue', 'amber', 'discord'] as const).find(tone => tone === incoming.tone) ?? 'green',
+    image: incoming.image?.startsWith('data:image/png;base64,') ? incoming.image : undefined,
+    actionId: typeof incoming.actionId === 'string' ? incoming.actionId : undefined,
+  })), [notify]);
 
   useEffect(() => {
     if (!running) return;
@@ -651,7 +657,11 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
   // Hover intent: a short dwell opens, a short grace closes, so passing the cursor across doesn't flicker.
   // Never collapse while typing/adding/editing inside the island.
   const hoverTimer = useRef<number | undefined>(undefined);
-  const hoverIn = () => { window.clearTimeout(hoverTimer.current); hoverTimer.current = window.setTimeout(() => setExpanded(true), 120); };
+  const hoverIn = () => {
+    window.clearTimeout(hoverTimer.current);
+    if (toast) return;
+    hoverTimer.current = window.setTimeout(() => setExpanded(true), 120);
+  };
   const hoverOut = () => {
     window.clearTimeout(hoverTimer.current);
     hoverTimer.current = window.setTimeout(() => {
@@ -809,8 +819,21 @@ const [albumArtUrl, setAlbumArtUrl] = useState<string>('');
     </button>}
 
     <div ref={toastRef} className={`islandLayer islandToast ${lastToast.current?.tone ?? 'green'} ${mode === 'toast' ? 'on' : ''}`} role="status" aria-live="polite">
-      {lastToast.current?.image ? <img className="islandToastAvatar" src={lastToast.current.image} alt="" aria-hidden="true" /> : <span className="islandToastIcon"><PixelDuck scene="success" size={28} /></span>}
-      <div><b>{lastToast.current?.title ?? 'Duckies'}</b><small>{lastToast.current?.body ?? ''}</small></div>
+      <button
+        type="button"
+        className="islandToastBtn"
+        aria-label={lastToast.current?.actionId ? `${lastToast.current?.title}: ${lastToast.current?.body}` : (lastToast.current?.title ?? 'Duckies')}
+        disabled={mode !== 'toast' || !toast?.actionId}
+        onClick={async () => {
+          if (!toast?.actionId) return;
+          const opened = await window.lifeOsDuckies?.openToast?.(toast.actionId).catch(() => false);
+          if (opened) setToast(current => current?.id === toast.id ? null : current);
+          else notify({ title: id ? 'Aplikasi tidak bisa dibuka' : 'Could not open app', body: toast.title, tone: 'amber' });
+        }}
+      >
+        {lastToast.current?.image ? <img className="islandToastAvatar" src={lastToast.current.image} alt="" aria-hidden="true" /> : <span className="islandToastIcon"><PixelDuck scene="success" size={28} /></span>}
+        <div><b>{lastToast.current?.title ?? 'Duckies'}</b><small>{lastToast.current?.body ?? ''}</small></div>
+      </button>
     </div>
 
     <section className={`islandLayer islandPanel ${mode === 'expanded' ? 'on' : ''}`} aria-label="Duckies" aria-hidden={mode !== 'expanded'}>

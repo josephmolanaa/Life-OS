@@ -1,6 +1,7 @@
 # Streams new Windows toast notifications (from any app) as JSON lines on stdout.
 # Uses the built-in WinRT UserNotificationListener; requires Windows "Notification access" for desktop apps.
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.UI.Notifications.Management.UserNotificationListener, Windows.UI.Notifications, ContentType = WindowsRuntime]
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
@@ -25,9 +26,9 @@ while ($true) {
     $app = ''
     try { $app = $n.AppInfo.DisplayInfo.DisplayName } catch {}
     $appId = ''
-    try { $appId = $n.AppInfo.Id } catch {}
+    try { $appId = $n.AppInfo.AppUserModelId } catch {}
     $texts = @()
     try { $texts = @($n.Notification.Visual.GetBinding([Windows.UI.Notifications.KnownNotificationBindings]::ToastGeneric).GetTextElements() | ForEach-Object { $_.Text }) } catch {}
-    [Console]::Out.WriteLine((@{ type = 'toast'; app = "$app"; appId = "$appId"; title = "$($texts | Select-Object -First 1)"; body = (($texts | Select-Object -Skip 1) -join ' ') } | ConvertTo-Json -Compress))
+    [Console]::Out.WriteLine((@{ type = 'toast'; id = $n.Id; app = "$app"; appId = "$appId"; title = "$($texts | Select-Object -First 1)"; body = (($texts | Select-Object -Skip 1) -join ' ') } | ConvertTo-Json -Compress))
   }
 }

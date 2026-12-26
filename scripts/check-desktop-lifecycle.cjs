@@ -96,8 +96,10 @@ function launch({ args = [], packaged = true, userData = tempDirectory('lifeos-t
     static isSupported() { return true; }
     show() {}
   }
+  const openedExternal = [];
   const electron = {
     app, BrowserWindow, Tray, Menu, ipcMain, Notification: NotificationMock, dialog: { showErrorBox() {} }, safeStorage: { isEncryptionAvailable: () => true },
+    shell: { openExternal: async url => { openedExternal.push(url); } },
     screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 } }) },
   };
   const updater = new EventEmitter();
@@ -112,16 +114,26 @@ function launch({ args = [], packaged = true, userData = tempDirectory('lifeos-t
     'node:crypto': require('node:crypto'),
     electron,
     'electron-updater': { autoUpdater: updater },
-    'node:child_process': { spawn: (_cmd, args = []) => {
-      const child = new EventEmitter(); child.stdout = new EventEmitter(); child.kill = () => { child.killed = true; };
+    'node:child_process': { spawn: (cmd, args = []) => {
+      const child = new EventEmitter(); child.stdout = new EventEmitter(); child.kill = () => { child.killed = true; }; child.cmd = cmd; child.args = args;
       // The clipboard reader answers once and exits, like read-clipboard.ps1 after an Explorer "Copy".
       if (args.some(arg => String(arg).endsWith('read-clipboard.ps1'))) { setImmediate(() => { child.stdout.emit('data', clipboardReply); child.emit('exit', 0); }); return child; }
+      if (cmd === 'explorer.exe') setImmediate(() => child.emit('spawn'));
       spawned.push(child);
       return child;
     } },
     'node:fs': fs,
     'node:http': { get: (_url, callback) => { queueMicrotask(() => callback({ resume() {} })); return { setTimeout() {}, on() {} }; } },
     'node:path': path,
+    'node:sqlite': { DatabaseSync: class {
+      prepare(sql) {
+        return {
+          get: (...args) => { sqliteQueries.push({ sql, args }); return sqliteRow; },
+          all: () => [],
+        };
+      }
+      close() {}
+    } },
   };
 
   vm.runInNewContext(source, {
@@ -132,7 +144,9 @@ function launch({ args = [], packaged = true, userData = tempDirectory('lifeos-t
     Buffer, URL, setTimeout, clearTimeout, setImmediate, Date, setInterval, clearInterval,
   }, { filename: 'electron/main.cjs' });
 
-  return { app, windows, settingsCalls, spawned, setClipboardReply, errors, updater, handlers, listeners, messages, get quits() { return quits; }, get readyCalls() { return readyCalls; }, userData, get tray() { return Tray.instance; } };
+  let sqliteRow = undefined;
+  const sqliteQueries = [];
+  return { app, windows, settingsCalls, spawned, setClipboardReply, errors, updater, handlers, listeners, messages, openedExternal, sqliteQueries, setSqliteRow: (row) => { sqliteRow = row; }, get quits() { return quits; }, get readyCalls() { return readyCalls; }, userData, get tray() { return Tray.instance; } };
 }
 
 
@@ -337,12 +351,44 @@ async function checkUpdater() {
   const toasts = () => duckiesDesktop.messages.filter(m => m.channel === 'lifeos:duckies-toast').map(m => m.state);
   duckiesDesktop.listeners.get('lifeos:notify')(duckiesEvent, { title: 'Reminder', body: 'Drink water', tone: 'evil' });
   assert.deepEqual(toasts(), [{ title: 'Reminder', body: 'Drink water', tone: 'green' }]);
+  // Toast click actions are validated and invoked through main, not the renderer.
+  await assert.rejects(() => duckiesDesktop.handlers.get('lifeos:duckies-open-toast')({ sender: {}, senderFrame: {} }, 'x'), /Untrusted frame/);
+  assert.equal(await duckiesDesktop.handlers.get('lifeos:duckies-open-toast')(notchEvent, 'missing'), false);
+  assert.equal(await duckiesDesktop.handlers.get('lifeos:duckies-open-toast')(notchEvent, null), false);
+  // Windows toast listener (spawned[1]) -> Discord link in wpndatabase -> click opens the deep link.
+  const toastProcess = duckiesDesktop.spawned[1];
+  assert.equal(toastProcess.cmd, 'powershell.exe');
+  duckiesDesktop.setSqliteRow({ Payload: Buffer.from('<toast launch="https://discord.com/channels/123456789012345678/234567890123456789/345678901234567890"/>') });
+  toastProcess.stdout.emit('data', JSON.stringify({ type: 'toast', id: 7, app: 'Discord', appId: 'com.squirrel.Discord.Discord', title: 'Alice', body: 'hi' }) + '\n');
+  await settle();
+  const discordToast = toasts().at(-1);
+  assert.equal(discordToast.tone, 'discord');
+  assert.ok(discordToast.actionId);
+  assert.equal(await duckiesDesktop.handlers.get('lifeos:duckies-open-toast')(notchEvent, discordToast.actionId), true);
+  assert.deepEqual(duckiesDesktop.openedExternal, ['discord://-/channels/123456789012345678/234567890123456789/345678901234567890']);
+  // Same id cannot be replayed.
+  assert.equal(await duckiesDesktop.handlers.get('lifeos:duckies-open-toast')(notchEvent, discordToast.actionId), false);
+  // Discord toast without an activation link falls back to the registered app, not a guessed URL.
+  duckiesDesktop.setSqliteRow({ Payload: Buffer.from('<toast/>') });
+  toastProcess.stdout.emit('data', JSON.stringify({ type: 'toast', id: 8, app: 'Discord', appId: 'com.squirrel.Discord.Discord', title: 'Bob', body: 'yo' }) + '\n');
+  await settle();
+  const fallbackToast = toasts().at(-1);
+  assert.equal(await duckiesDesktop.handlers.get('lifeos:duckies-open-toast')(notchEvent, fallbackToast.actionId), true);
+  const explorer = duckiesDesktop.spawned.at(-1);
+  assert.equal(explorer.cmd, 'explorer.exe');
+  assert.equal(explorer.args[0], 'shell:AppsFolder\\com.squirrel.Discord.Discord');
+  assert.equal(duckiesDesktop.openedExternal.length, 1);
+  // A malicious appId is ignored.
+  toastProcess.stdout.emit('data', JSON.stringify({ type: 'toast', id: 9, app: 'Evil', appId: 'foo&calc.exe', title: 'x', body: 'y' }) + '\n');
+  await settle();
+  assert.equal(toasts().at(-1).actionId, undefined);
   assert.doesNotThrow(() => duckiesDesktop.listeners.get('lifeos:notify')({ sender: {}, senderFrame: {} }, { title: 'x' }));
   assert.doesNotThrow(() => duckiesDesktop.listeners.get('lifeos:notify')(duckiesEvent, { title: 1 }));
   await duckiesInvoke('duckies-set-settings', { enabled: true, notifications: false, sound: false });
   const shown = lastNotification;
+  const toastCountBeforeFallback = toasts().length;
   duckiesDesktop.listeners.get('lifeos:notify')(duckiesEvent, { title: 'Fallback', body: '' });
-  assert.equal(toasts().length, 1);
+  assert.equal(toasts().length, toastCountBeforeFallback);
   assert.notEqual(lastNotification, shown);
   assert.equal(lastNotification.options.title, 'Fallback');
   // Audio & media IPC handlers
@@ -353,10 +399,10 @@ async function checkUpdater() {
   await duckiesInvoke('duckies-set-settings', { enabled: false, notifications: false, sound: false });
   assert.equal(notch.destroyed, true);
   // spawned[0] is the bundled Next server; notification and audio/media listeners are the next processes started.
-  assert.equal(duckiesDesktop.spawned.length, 3, 'Windows notification and audio/media listeners started on open');
+  assert.equal(duckiesDesktop.spawned.filter(p => p.cmd !== 'explorer.exe').length, 3, 'Windows notification and audio/media listeners started on open');
   assert.equal(duckiesDesktop.spawned[1].killed, true, 'Windows notification listener stopped on close');
   assert.equal(duckiesDesktop.spawned[2].killed, true, 'Duckies audio/media listener stopped on close');
-  console.log('Desktop Duckies OK: settings persistence, window creation/destroy, bounds validation, sender trust.');
+  console.log('Desktop Duckies OK: settings persistence, window creation/destroy, bounds validation, sender trust, toast click actions.');
 
   const api = exposed.lifeOsUpdater;
   for (const method of ['getVersion', 'getStatus', 'checkForUpdates', 'downloadUpdate', 'installUpdate']) await api[method]();

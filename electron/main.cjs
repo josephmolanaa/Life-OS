@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, Notification, safeStorage, Tray } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, Notification, safeStorage, shell, Tray } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -302,11 +302,57 @@ ipcMain.on('lifeos:notify', safeListener((event, input) => {
   if (!input || typeof input.title !== 'string') throw new Error('Invalid notification');
   showDesktopNotification(input.title, typeof input.body === 'string' ? input.body : '', input.tone);
 }));
+const toastActions = new Map();
+function registerToastAction(action) {
+  if (!action) return undefined;
+  const id = randomBytes(16).toString('hex');
+  if (toastActions.size >= 32) toastActions.delete(toastActions.keys().next().value);
+  toastActions.set(id, { action, expires: Date.now() + 60_000 });
+  return id;
+}
+ipcMain.handle('lifeos:duckies-open-toast', async (event, id) => {
+  assertDuckiesWindow(event);
+  if (typeof id !== 'string') return false;
+  const entry = toastActions.get(id);
+  toastActions.delete(id);
+  if (!entry || entry.expires < Date.now()) return false;
+  try { await entry.action(); return true; } catch { return false; }
+});
+
+function discordToastLink(xml) {
+  const launch = xml?.match(/<toast\b[^>]*\slaunch\s*=\s*(["'])([^"']+)\1/i)?.[2];
+  const channel = launch?.match(/^(?:discord:\/\/-|https:\/\/discord\.com)\/channels\/(@me|\d{16,22})\/(\d{16,22})(?:\/(\d{16,22}))?\/?$/);
+  if (!channel) return undefined;
+  return `discord://-/channels/${channel.slice(1).filter(Boolean).join('/')}`;
+}
+
+function windowsToastAction(item, link) {
+  if (link) return () => shell.openExternal(link);
+  if (typeof item.appId !== 'string' || !/^[a-z0-9][a-z0-9_.!-]{0,159}$/i.test(item.appId)) return undefined;
+  // ponytail: WinRT does not expose foreign-app activation; fall back to the registered app, not a guessed message URL.
+  return () => new Promise((resolve, reject) => {
+    const child = spawn('explorer.exe', [`shell:AppsFolder\\${item.appId}`], { windowsHide: true, stdio: 'ignore' });
+    child.once('spawn', resolve);
+    child.once('error', reject);
+  });
+}
+
 // Mirrors every Windows toast (any app) into the island via the built-in WinRT notification listener.
 // The OS still shows its own corner toast: Windows has no public API to suppress other apps' toasts.
 let windowsNotifications;
-// WinRT hides toast images, but Windows keeps each toast's XML in its notification database. Discord
-// writes the sender's avatar to %TEMP% and references it there, so look up the newest toast for this sender.
+// WinRT hides toast XML. Match the exact toast before using any activation data.
+function discordToastXml(id, appId) {
+  if (!Number.isInteger(id) || typeof appId !== 'string') return undefined;
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'Windows', 'Notifications', 'wpndatabase.db'), { readOnly: true });
+    try {
+      const row = db.prepare("SELECT n.Payload FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ? AND h.PrimaryId = ? AND n.Type = 'toast'").get(id, appId);
+      return row?.Payload ? Buffer.from(row.Payload).toString('utf8') : undefined;
+    } finally { db.close(); }
+  } catch { return undefined; }
+}
+
 function discordAvatar(username) {
   try {
     const { DatabaseSync } = require('node:sqlite');
@@ -335,6 +381,7 @@ function startWindowsNotifications() {
     windowsNotifications = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
   } catch (error) { console.error('Windows notification listener unavailable:', error); return; }
   let buffer = '';
+  windowsNotifications.stdout.setEncoding?.('utf8');
   windowsNotifications.stdout.on('data', chunk => {
     buffer += chunk;
     const lines = buffer.split(/\r?\n/);
@@ -353,13 +400,16 @@ function startWindowsNotifications() {
         }
       }
       const title = String(item.title || item.app || 'Windows').slice(0, 80);
+      const discord = /^com\.squirrel\.Discord(?:PTB|Canary)?\.Discord(?:PTB|Canary)?$/i.test(item.appId);
+      const link = discord ? discordToastLink(discordToastXml(item.id, item.appId)) : undefined;
+      const actionId = registerToastAction(windowsToastAction(item, link));
       if (item.app === 'Discord') {
         // Discord: avatar + username + "N New Messages", like its own toast.
-        duckiesWindow.webContents.send('lifeos:duckies-toast', { title, body: String(item.body || '').slice(0, 160), tone: 'discord', image: discordAvatar(title) });
+        duckiesWindow.webContents.send('lifeos:duckies-toast', { title, body: String(item.body || '').slice(0, 160), tone: 'discord', image: discordAvatar(title), actionId });
         continue;
       }
       const body = [item.app && item.app !== title ? item.app : '', String(item.body || '')].filter(Boolean).join(' · ').slice(0, 160);
-      duckiesWindow.webContents.send('lifeos:duckies-toast', { title, body, tone: 'blue' });
+      duckiesWindow.webContents.send('lifeos:duckies-toast', { title, body, tone: 'blue', actionId });
     }
   });
   windowsNotifications.on('exit', () => { windowsNotifications = undefined; });

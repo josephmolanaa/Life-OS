@@ -223,7 +223,8 @@ declare global {
       setShape?: (rect: { x: number; y: number; width: number; height: number }) => void;
       readClipboard?: () => Promise<{ files?: { name: string; size: number }[]; image?: { size: number; preview: string }; text?: string; error?: string; output?: string }>;
       showNotification?: (input: { title: string; body?: string; tone?: string }) => void;
-      onToast?: (listener: (toast: { title: string; body: string; tone: string; image?: string }) => void) => () => void;
+      openToast?: (id: string) => Promise<boolean>;
+      onToast?: (listener: (toast: { title: string; body: string; tone: string; image?: string; actionId?: string }) => void) => () => void;
       onSettings?: (listener: (settings: Settings) => void) => () => void;
       getAudioMedia?: () => Promise<{ volume: { level: number; muted: boolean } | null; media: any | null }>;
       mediaControl?: (action: 'playPause' | 'next' | 'previous') => void;

@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('lifeOsDuckies', {
     ipcRenderer.on('lifeos:duckies-settings-changed', handler);
     return () => ipcRenderer.removeListener('lifeos:duckies-settings-changed', handler);
   },
+  openToast: id => ipcRenderer.invoke('lifeos:duckies-open-toast', id),
   onToast: (listener) => {
     const handler = (_event, toast) => listener(toast);
     ipcRenderer.on('lifeos:duckies-toast', handler);
