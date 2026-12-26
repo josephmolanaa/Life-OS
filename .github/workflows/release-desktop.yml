@@ -44,8 +44,23 @@ jobs:
           if ($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_NAME -ne "v$version") {
             throw 'Run releases from a version tag matching package.json.'
           }
-          foreach ($file in @("dist/Life OS Setup $version.exe", "dist/Life OS Setup $version.exe.blockmap", 'dist/latest.yml')) {
-            if (!(Test-Path $file) -or (Get-Item $file).Length -eq 0) { throw "Missing artifact: $file" }
+          # GitHub replaces spaces with dots. Use the updater filename before uploading.
+          $installer = "Life-OS-Setup-$version.exe"
+          foreach ($suffix in @("", ".blockmap")) {
+            $file = "dist/Life OS Setup $version.exe$suffix"
+            if (!(Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -eq 0) { throw "Missing artifact: $file" }
+            Rename-Item -LiteralPath $file -NewName "$installer$suffix"
+          }
+          $manifest = Get-Content -LiteralPath dist/latest.yml
+          if ("path: $installer" -cnotin $manifest -or "  - url: $installer" -cnotin $manifest) {
+            throw 'Installer name does not match latest.yml.'
+          }
+          $stream = [IO.File]::OpenRead((Resolve-Path "dist/$installer").Path)
+          $hasher = [Security.Cryptography.SHA512]::Create()
+          try { $sha = [Convert]::ToBase64String($hasher.ComputeHash($stream)) }
+          finally { $stream.Dispose(); $hasher.Dispose() }
+          if ("sha512: $sha" -cnotin $manifest -or "    sha512: $sha" -cnotin $manifest) {
+            throw 'Installer checksum does not match latest.yml.'
           }
 
       - name: Preserve update artifacts
@@ -73,11 +88,11 @@ jobs:
           } elseif (!(($release | ConvertFrom-Json).isDraft)) {
             throw 'Published releases are immutable; use a new version tag.'
           }
-          gh release upload $tag "dist/Life OS Setup $version.exe" "dist/Life OS Setup $version.exe.blockmap" dist/latest.yml --clobber
+          gh release upload $tag "dist/Life-OS-Setup-$version.exe" "dist/Life-OS-Setup-$version.exe.blockmap" dist/latest.yml --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Artifact upload failed' }
           $assets = gh release view $tag --json assets --jq '.assets[].name'
           if ($LASTEXITCODE -ne 0) { throw 'Asset verification failed' }
-          foreach ($name in @("Life.OS.Setup.$version.exe", "Life.OS.Setup.$version.exe.blockmap", 'latest.yml')) {
+          foreach ($name in @("Life-OS-Setup-$version.exe", "Life-OS-Setup-$version.exe.blockmap", 'latest.yml')) {
             if ($name -notin $assets) { throw "Published asset missing: $name" }
           }
           gh release edit $tag --draft=false --latest
